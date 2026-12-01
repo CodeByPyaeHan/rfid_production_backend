@@ -1,0 +1,995 @@
+const mongoose = require("mongoose");
+
+const AuditLogSchema = new mongoose.Schema(
+  {
+    user_id: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "users",
+      required: true,
+    },
+    ip_address: { type: String, default: null },
+    severity: {
+      type: String,
+      enum: ["INFO", "WARNING", "CRITICAL"],
+      default: "INFO",
+    },
+    action: { type: String, required: true },
+    resource: { type: String, default: null },
+  },
+  { timestamps: { createdAt: "created_at", updatedAt: false } },
+);
+
+AuditLogSchema.index({ user_id: 1, created_at: -1 });
+AuditLogSchema.index({ action: 1, created_at: -1 });
+
+AuditLogSchema.index(
+  { created_at: 1 },
+  { expireAfterSeconds: 90 * 24 * 60 * 60 },
+);
+module.exports = mongoose.model("auditlogs", AuditLogSchema);
+const mongoose = require("mongoose");
+const BookSchema = new mongoose.Schema(
+  {
+    title: { type: String, required: true, index: true },
+    author: String,
+    isbn_number: { type: String, sparse: true, index: true },
+    publisher: { type: String, default: null },
+    pub_year: { type: String, default: null },
+    class_number: String,
+    book_language: { type: String, default: "mya" },
+    cover_image_url: { type: String, default: null },
+    ebook_url: { type: String, default: null },
+    document_type: {
+      type: String,
+      enum: ["book", "thesis", "journal", "report"],
+      default: "book",
+    },
+    material_type: {
+      type: String,
+      enum: ["BOOK", "BOOK_CD", "BOOK_DVD"],
+      default: "BOOK",
+    },
+    loan_policy: {
+      type: String,
+      enum: ["LOANABLE", "NOT_LOANABLE", "STAFF_ONLY"],
+      default: "LOANABLE",
+    },
+    marc_json: { type: mongoose.Schema.Types.Mixed, default: {} },
+    is_deleted: {
+      type: Boolean,
+      default: false,
+    },
+    keywords: { type: [String], default: [] },
+    deleted_at: {
+      type: Date,
+      default: null,
+    },
+  },
+  { timestamps: { createdAt: "created_at", updatedAt: "updated_at" } },
+);
+
+BookSchema.index({ title: "text", author: "text", keywords: "text" });
+module.exports = mongoose.model("books", BookSchema);
+const mongoose = require("mongoose");
+
+const BookCopySchema = new mongoose.Schema(
+  {
+    book_id: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "books",
+      required: true,
+      index: true,
+    },
+    accession_number: {
+      type: String,
+      unique: true,
+      required: true,
+      index: true,
+    },
+    shelf_id: { type: mongoose.Schema.Types.ObjectId, ref: "shelves" },
+    price: {
+      raw: String,
+      amount: String,
+      currency: String,
+    },
+    acquired_date: {
+      type: Date,
+      default: Date.now,
+    },
+    acquired_method: {
+      type: String,
+      default: null,
+    },
+    status: {
+      type: String,
+      enum: ["available", "borrowed", "lost", "damaged", "reserved"],
+      default: "available",
+      index: true,
+    },
+    is_rfid_written: { type: Boolean, default: false },
+    is_deleted: {
+      type: Boolean,
+      default: false,
+    },
+    deleted_at: {
+      type: Date,
+      default: null,
+    },
+  },
+  { timestamps: { createdAt: "created_at", updatedAt: "updated_at" } },
+);
+
+module.exports = mongoose.model("bookcopies", BookCopySchema);
+const mongoose = require("mongoose");
+
+const BookmarkSchema = new mongoose.Schema(
+  {
+    user_id: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "users",
+      required: true,
+    },
+    book_id: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "books",
+      required: true,
+    },
+  },
+  { timestamps: { createdAt: "created_at", updatedAt: false } },
+);
+
+BookmarkSchema.index({ user_id: 1, book_id: 1 }, { unique: true }); // one bookmark per user per book, DB-enforced
+BookmarkSchema.index({ user_id: 1, created_at: -1 });
+
+module.exports = mongoose.model("bookmarks", BookmarkSchema);
+const mongoose = require("mongoose");
+
+const BookPurchaseSchema = new mongoose.Schema(
+  {
+    expenditure_id: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "expenditures",
+      required: true,
+      unique: true,
+    },
+    budget_id: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "budgets",
+      required: true,
+    },
+    book_id: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "books",
+      required: true,
+    },
+    quantity: { type: Number, required: true, min: 1 },
+    unit_price: { type: Number, required: true, min: 0 },
+    total_price: { type: Number, required: true, min: 0 },
+    vendor_name: { type: String, required: true, trim: true },
+    purchase_date: { type: Date, required: true },
+    created_by: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "users",
+      required: true,
+    },
+    is_deleted: { type: Boolean, default: false },
+    deleted_at: { type: Date, default: null },
+  },
+  { timestamps: { createdAt: "created_at", updatedAt: "updated_at" } },
+);
+
+module.exports = mongoose.model("bookpurchases", BookPurchaseSchema);
+const mongoose = require("mongoose");
+const borrowRuleSchema = new mongoose.Schema(
+  {
+    role: { type: String, enum: ["STAFF", "STUDENT", "GUEST"], required: true },
+    semester: { type: mongoose.Schema.Types.ObjectId, ref: "semesters" },
+    department: { type: mongoose.Schema.Types.ObjectId, ref: "departments" },
+    max_books: { type: Number, required: true },
+    loan_period_days: { type: Number, required: true },
+    reserve_limit: { type: Number, required: true },
+    max_renewals: { type: Number, required: true },
+    hold_period_days: { type: Number, required: true, default: 3 },
+    is_deleted: { type: Boolean, default: false },
+    deleted_at: { type: Date, default: null },
+  },
+  { timestamps: { createdAt: "created_at", updatedAt: "updated_at" } },
+);
+borrowRuleSchema.index(
+  { role: 1, semester: 1, department: 1 },
+  { unique: true },
+);
+module.exports = mongoose.model("borrowrules", borrowRuleSchema);
+const mongoose = require("mongoose");
+
+const BudgetSchema = new mongoose.Schema(
+  {
+    fiscal_year: { type: Number, required: true, unique: true, min: 2000 },
+    total_amount: { type: Number, required: true, min: 0 },
+    used_amount: { type: Number, default: 0, min: 0 },
+    notes: { type: String, trim: true, default: "" },
+    created_by: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "users",
+      required: true,
+    },
+    is_deleted: { type: Boolean, default: false },
+    deleted_at: { type: Date, default: null },
+  },
+  {
+    timestamps: { createdAt: "created_at", updatedAt: "updated_at" },
+    toJSON: { virtuals: true },
+    toObject: { virtuals: true },
+  },
+);
+
+BudgetSchema.virtual("remaining_amount").get(function () {
+  return this.total_amount - this.used_amount;
+});
+
+module.exports = mongoose.model("budgets", BudgetSchema);
+const mongoose = require("mongoose");
+
+const CirculationSchema = new mongoose.Schema(
+  {
+    copy_id: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "bookcopies",
+      required: true,
+    },
+    user_id: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "users",
+      required: true,
+    },
+    checkout_date: { type: Date, default: Date.now },
+    due_date: { type: Date, required: true },
+    return_date: { type: Date, default: null },
+    status: {
+      type: String,
+      enum: ["BORROWED", "RETURNED", "LOST"],
+      default: "BORROWED",
+    },
+    renewed_count: { type: Number, default: 0 },
+    checked_out_by: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "users",
+      required: true,
+    },
+    returned_by: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "users",
+      default: null,
+    },
+  },
+  {
+    timestamps: { createdAt: "created_at", updatedAt: "updated_at" },
+    toJSON: { virtuals: true },
+  },
+);
+
+CirculationSchema.index({ user_id: 1, status: 1 });
+CirculationSchema.index({ copy_id: 1, status: 1 });
+
+CirculationSchema.virtual("is_overdue").get(function () {
+  return this.status === "BORROWED" && this.due_date < new Date();
+});
+
+module.exports = mongoose.model("circulations", CirculationSchema);
+const mongoose = require("mongoose");
+
+const DepartmentSchema = new mongoose.Schema(
+  {
+    name: { type: String, unique: true, required: true, trim: true },
+    short_name: { type: String, unique: true, required: true, trim: true },
+    department_code: {
+      type: String,
+      trim: true,
+      uppercase: true,
+      default: null,
+    },
+    is_deleted: { type: Boolean, default: false },
+    deleted_at: { type: Date, default: null },
+  },
+  { timestamps: { createdAt: "created_at", updatedAt: "updated_at" } },
+);
+
+DepartmentSchema.index(
+  { department_code: 1 },
+  {
+    unique: true,
+    partialFilterExpression: {
+      department_code: { $exists: true, $type: "string" },
+    },
+  },
+);
+
+module.exports = mongoose.model("departments", DepartmentSchema);
+const mongoose = require("mongoose");
+
+const DeviceSchema = new mongoose.Schema(
+  {
+    name: { type: String, unique: true, required: true },
+    mac_address: { type: String, unique: true, required: true },
+    last_seen: { type: String },
+  },
+  { timestamps: { createdAt: "created_at", updatedAt: false } },
+);
+
+module.exports = mongoose.model("devices", DeviceSchema);
+const mongoose = require("mongoose");
+
+const ExpenditureSchema = new mongoose.Schema(
+  {
+    budget_id: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "budgets",
+      required: true,
+    },
+    category: {
+      type: String,
+      enum: ["BOOK_PURCHASE", "OTHERS"],
+      default: "OTHERS",
+    },
+    amount: { type: Number, required: true, min: 0 },
+    description: { type: String, trim: true },
+    expense_date: { type: Date, required: true },
+    created_by: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "users",
+      required: true,
+    },
+    is_deleted: { type: Boolean, default: false },
+    deleted_at: { type: Date, default: null },
+  },
+  { timestamps: { createdAt: "created_at", updatedAt: "updated_at" } },
+);
+
+module.exports = mongoose.model("expenditures", ExpenditureSchema);
+const mongoose = require("mongoose");
+
+const ExternalLoanLogSchema = new mongoose.Schema(
+  {
+    user_id: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "users",
+      default: null,
+    },
+    home_username: { type: String, required: true },
+    partner_institution: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "institutions",
+      required: true,
+    },
+    book_title: { type: String, required: true },
+    due_date: { type: Date, required: true },
+  },
+  { timestamps: { createdAt: "created_at", updatedAt: false } },
+);
+
+module.exports = mongoose.model("externalloanlogs", ExternalLoanLogSchema);
+const mongoose = require("mongoose");
+
+const FineSchema = new mongoose.Schema(
+  {
+    circulation_id: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "circulations",
+      required: true,
+    },
+    user_id: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "users",
+      required: true,
+    },
+    fine_type: {
+      type: String,
+      enum: ["OVERDUE", "LOST", "DAMAGED"],
+      required: true,
+    },
+    amount: { type: Number, required: true, min: 0 },
+    paid: { type: Boolean, default: false },
+    paid_date: { type: Date, default: null },
+  },
+  { timestamps: { createdAt: "created_at", updatedAt: "updated_at" } },
+);
+
+FineSchema.index({ user_id: 1, paid: 1 });
+module.exports = mongoose.model("fines", FineSchema);
+const mongoose = require("mongoose");
+
+const fineRuleSchema = new mongoose.Schema(
+  {
+    fine_type: {
+      type: String,
+      enum: ["OVERDUE", "LOST", "DAMAGED"],
+      required: true,
+    },
+    role: { type: String, enum: ["STAFF", "STUDENT", "GUEST"] },
+    semester: { type: mongoose.Schema.Types.ObjectId, ref: "semesters" },
+    department: { type: mongoose.Schema.Types.ObjectId, ref: "departments" },
+    rate_per_day: { type: Number, default: null },
+    flat_amount: { type: Number, default: null },
+    grace_period_days: { type: Number, default: 0 },
+    max_fine_cap: { type: Number, default: null },
+    is_deleted: { type: Boolean, default: false },
+    deleted_at: { type: Date, default: null },
+  },
+  { timestamps: { createdAt: "created_at", updatedAt: "updated_at" } },
+);
+
+fineRuleSchema.index(
+  { fine_type: 1, role: 1, semester: 1, department: 1 },
+  { unique: true },
+);
+module.exports = mongoose.model("finerules", fineRuleSchema);
+const mongoose = require("mongoose");
+const FineTransactionSchema = new mongoose.Schema(
+  {
+    fine_id: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "fines",
+      required: true,
+    },
+    amount_collected: { type: Number, required: true, min: 0.01 },
+    payment_method: {
+      type: String,
+      enum: ["CASH", "ONLINE", "WAIVER"],
+      required: true,
+    },
+    collected_by: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "users",
+      required: true,
+    },
+    transaction_date: { type: Date, default: Date.now },
+  },
+  { timestamps: { createdAt: "created_at", updatedAt: false } },
+);
+
+module.exports = mongoose.model("finetransactions", FineTransactionSchema);
+const mongoose = require("mongoose");
+
+const InstitutionSchema = new mongoose.Schema(
+  {
+    code: {
+      type: String,
+      required: true,
+      unique: true,
+      trim: true,
+      uppercase: true,
+    },
+    full_name: { type: String, required: true, trim: true },
+    api_url: { type: String, required: true, trim: true },
+    shared_secret: { type: String, required: true, select: false },
+    is_active: { type: Boolean, default: true },
+    is_deleted: { type: Boolean, default: false },
+    deleted_at: { type: Date, default: null },
+  },
+  { timestamps: { createdAt: "created_at", updatedAt: "updated_at" } },
+);
+
+module.exports = mongoose.model("institutions", InstitutionSchema);
+const mongoose = require("mongoose");
+
+const LibraryRuleSchema = new mongoose.Schema(
+  {
+    title: { type: String, required: true, trim: true },
+    description: { type: String, required: true, trim: true },
+    category: {
+      type: String,
+      enum: ["CONDUCT", "SAFETY", "PROPERTY_CARE", "TECHNOLOGY", "GENERAL"],
+      default: "GENERAL",
+    },
+    display_order: { type: Number, default: 0 },
+    is_active: { type: Boolean, default: true },
+    is_deleted: { type: Boolean, default: false },
+    deleted_at: { type: Date, default: null },
+    created_by: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "users",
+      required: true,
+    },
+  },
+  { timestamps: { createdAt: "created_at", updatedAt: "updated_at" } },
+);
+
+module.exports = mongoose.model("libraryrules", LibraryRuleSchema);
+const mongoose = require("mongoose");
+const MajorSchema = new mongoose.Schema(
+  {
+    name: { type: String, unique: true, required: true, trim: true },
+    short_name: {
+      type: String,
+      unique: true,
+      required: true,
+      trim: true,
+      uppercase: true,
+    },
+    description: { type: String, trim: true, default: "" },
+    is_deleted: { type: Boolean, default: false },
+    deleted_at: { type: Date, default: null },
+  },
+  { timestamps: { createdAt: "created_at", updatedAt: "updated_at" } },
+);
+
+module.exports = mongoose.model("majors", MajorSchema);
+const mongoose = require("mongoose");
+
+const NotificationSchema = new mongoose.Schema(
+  {
+    user_id: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "users",
+      required: true,
+    },
+    type: {
+      type: String,
+      enum: [
+        "RESERVATION_READY",
+        "RESERVATION_EXPIRED",
+        "RESERVATION_CANCELLED",
+        "DUE_SOON",
+        "OVERDUE",
+        "FINE_ISSUED",
+        "GENERAL",
+      ],
+      required: true,
+    },
+    reference_type: {
+      type: String,
+      enum: ["RESERVATION", "CIRCULATION", "FINE", "NONE"],
+      default: "NONE",
+    },
+    reference_id: { type: mongoose.Schema.Types.ObjectId, default: null },
+    title: { type: String, required: true },
+    message: { type: String, required: true },
+    channel: { type: String, enum: ["IN_APP"], default: "IN_APP" },
+    is_read: { type: Boolean, default: false },
+    read_at: { type: Date, default: null },
+  },
+  { timestamps: { createdAt: "created_at", updatedAt: false } },
+);
+
+NotificationSchema.index({ user_id: 1, is_read: 1, created_at: -1 });
+module.exports = mongoose.model("notifications", NotificationSchema);
+const mongoose = require("mongoose");
+
+const NotificationTemplateSchema = new mongoose.Schema(
+  {
+    type: {
+      type: String,
+      enum: [
+        "RESERVATION_READY",
+        "RESERVATION_EXPIRED",
+        "RESERVATION_CANCELLED",
+        "DUE_SOON",
+        "OVERDUE",
+        "FINE_ISSUED",
+        "GENERAL",
+      ],
+      required: true,
+      unique: true,
+    },
+    name: { type: String, required: true },
+    title_template: { type: String, required: true },
+    body_template: { type: String, required: true },
+    available_variables: [{ type: String }],
+    is_active: { type: Boolean, default: true },
+  },
+  { timestamps: { createdAt: "created_at", updatedAt: "updated_at" } },
+);
+
+module.exports = mongoose.model(
+  "notificationtemplates",
+  NotificationTemplateSchema,
+);
+const mongoose = require("mongoose");
+const { Schema } = mongoose;
+
+const ItemSchema = new Schema(
+  {
+    circulation_id: { type: Schema.Types.ObjectId, ref: "circulations" },
+    title: String,
+    author: { type: String, default: null },
+    accession_number: String,
+    checkout_date: Date,
+    due_date: Date,
+    return_date: { type: Date, default: null },
+    loan_status: String,
+    fines: [{ _id: false, fine_type: String, amount: Number }],
+  },
+  { _id: false },
+);
+
+const PaymentSchema = new Schema(
+  {
+    fine_transaction_id: Schema.Types.ObjectId,
+    fine_id: Schema.Types.ObjectId,
+    fine_type: String,
+    book_title: { type: String, default: null },
+    accession_number: { type: String, default: null },
+    fine_total: Number,
+    amount_paid: Number,
+    payment_method: String,
+    transaction_date: Date,
+    remaining_after: Number,
+  },
+  { _id: false },
+);
+
+const ReceiptSchema = new Schema(
+  {
+    receipt_no: { type: String, required: true, unique: true }, // the visible "Transaction ID"
+    type: {
+      type: String,
+      enum: ["BORROW", "RETURN", "FINE_PAYMENT"],
+      required: true,
+    },
+    source: { type: String, enum: ["KIOSK", "DESK", "PORTAL"], required: true },
+    user_id: {
+      type: Schema.Types.ObjectId,
+      ref: "users",
+      required: true,
+      index: true,
+    },
+    user: {
+      name: String,
+      username: String,
+      role: String,
+      roll_number: String,
+      department: String,
+    }, // snapshot
+    institution: { name: String, logo_url: { type: String, default: null } },
+    items: [ItemSchema],
+    payment: { type: PaymentSchema, default: undefined },
+    issued_by: { type: Schema.Types.ObjectId, ref: "users", default: null },
+    dedupe_key: { type: String, required: true, unique: true }, // makes issuing idempotent (reprints return the same receipt)
+  },
+  { timestamps: { createdAt: "issued_at", updatedAt: false } },
+);
+
+// Receipts are immutable records
+ReceiptSchema.pre(["updateOne", "updateMany", "findOneAndUpdate"], function () {
+  throw new Error("Receipts are immutable.");
+});
+
+module.exports = mongoose.model("receipts", ReceiptSchema);
+const mongoose = require("mongoose");
+
+const ReservationSchema = new mongoose.Schema(
+  {
+    book_id: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "books",
+      required: true,
+    },
+    user_id: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "users",
+      required: true,
+    },
+    status: {
+      type: String,
+      enum: [
+        "PENDING",
+        "READY_FOR_PICKUP",
+        "FULFILLED",
+        "EXPIRED",
+        "CANCELLED",
+      ],
+      default: "PENDING",
+    },
+    copy_id: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "bookcopies",
+      default: null,
+    },
+    circulation_id: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "circulations",
+      default: null,
+    },
+    reserved_at: { type: Date, default: Date.now },
+    ready_at: { type: Date, default: null },
+    hold_expires_at: { type: Date, default: null },
+    fulfilled_at: { type: Date, default: null },
+    cancelled_at: { type: Date, default: null },
+    handled_by: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "users",
+      default: null,
+    },
+  },
+  { timestamps: { createdAt: "created_at", updatedAt: "updated_at" } },
+);
+
+ReservationSchema.index({ book_id: 1, status: 1, reserved_at: 1 });
+ReservationSchema.index({ user_id: 1, status: 1 });
+
+module.exports = mongoose.model("reservations", ReservationSchema);
+const mongoose = require("mongoose");
+
+const ReviewSchema = new mongoose.Schema(
+  {
+    book_id: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "books",
+      required: true,
+    },
+    user_id: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "users",
+      required: true,
+    },
+    rating: {
+      type: Number,
+      required: true,
+      min: 1,
+      max: 5,
+      validate: {
+        validator: Number.isInteger,
+        message: "Rating must be a whole number.",
+      },
+    },
+    comment: { type: String, trim: true, maxlength: 1000, default: "" },
+    is_hidden: { type: Boolean, default: false },
+    hidden_by: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "users",
+      default: null,
+    },
+    hidden_at: { type: Date, default: null },
+  },
+  { timestamps: { createdAt: "created_at", updatedAt: "updated_at" } },
+);
+
+ReviewSchema.index({ book_id: 1, user_id: 1 }, { unique: true }); // one review per user per book
+ReviewSchema.index({ book_id: 1, is_hidden: 1, created_at: -1 });
+
+module.exports = mongoose.model("reviews", ReviewSchema);
+const mongoose = require("mongoose");
+
+const scanLogSchema = new mongoose.Schema(
+  {
+    device_id: {
+      type: mongoose.Schema.ObjectId,
+      ref: "devices",
+      required: true,
+    },
+    rfid_code: {
+      type: String,
+      required: true,
+    },
+    scan_type: { type: String, required: true, enum: ["user", "book"] },
+  },
+  { timestamps: { createdAt: "scan_time", updatedAt: false } },
+);
+scanLogSchema.index(
+  { scan_time: 1 },
+  { expireAfterSeconds: 120 * 24 * 60 * 60 },
+);
+module.exports = mongoose.model("scanlogs", scanLogSchema);
+const mongoose = require("mongoose");
+
+const SemesterSchema = new mongoose.Schema(
+  {
+    name: { type: String, unique: true, required: true, trim: true },
+    short_name: { type: String, unique: true, required: true, trim: true },
+    order: { type: Number, required: true },
+    degree_level: {
+      type: String,
+      enum: ["BACHELOR", "MASTER"],
+      default: "BACHELOR",
+      required: true,
+    },
+    is_deleted: { type: Boolean, default: false },
+    deleted_at: { type: Date, default: null },
+  },
+  { timestamps: { createdAt: "created_at", updatedAt: "updated_at" } },
+);
+
+SemesterSchema.index({ order: 1, degree_level: 1 }, { unique: true });
+
+module.exports = mongoose.model("semesters", SemesterSchema);
+const mongoose = require("mongoose");
+
+const ShelfSchema = new mongoose.Schema(
+  {
+    shelf_code: { type: String, unique: true, required: true, trim: true },
+    description: { type: String, default: null },
+    is_deleted: {
+      type: Boolean,
+      default: false,
+    },
+    deleted_at: {
+      type: Date,
+      default: null,
+    },
+  },
+
+  { timestamps: { createdAt: "created_at" } },
+);
+
+module.exports = mongoose.model("shelves", ShelfSchema);
+const mongoose = require("mongoose");
+
+const StaffSchema = new mongoose.Schema(
+  {
+    user_id: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "users",
+      required: true,
+    },
+    department: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "departments",
+      required: true,
+    },
+    national_reg_no: { type: String, trim: true, default: null },
+    designation: { type: String, required: true },
+  },
+  { timestamps: { createdAt: "created_at", updatedAt: "updated_at" } },
+);
+
+module.exports = mongoose.model("staffs", StaffSchema);
+const mongoose = require("mongoose");
+
+const StudentSchema = new mongoose.Schema(
+  {
+    user_id: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "users",
+      required: true,
+    },
+    roll_number: { type: String, unique: true, required: true },
+    major: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "majors",
+      required: true,
+    },
+    semester: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "semesters",
+      required: true,
+    },
+    degree_level: {
+      type: String,
+      enum: ["BACHELOR", "MASTER", "PHD"],
+      default: "BACHELOR",
+    },
+    father_name: { type: String, trim: true, default: null },
+  },
+  { timestamps: { createdAt: "created_at", updatedAt: "updated_at" } },
+);
+
+module.exports = mongoose.model("students", StudentSchema);
+const mongoose = require("mongoose");
+
+const SystemSettingSchema = new mongoose.Schema(
+  {
+    singleton_key: { type: String, default: "GLOBAL", unique: true },
+    university_name: {
+      type: String,
+      required: true,
+      default: "University Name",
+    },
+    university_logo_url: { type: String, default: null },
+    academic_year: {
+      type: String,
+      required: true,
+      default: () =>
+        `${new Date().getFullYear()}-${new Date().getFullYear() + 1}`,
+    },
+    rector_signature_url: { type: String, default: null },
+    active_template_id: { type: Number, enum: [1, 2, 3, 4, 5], default: 1 },
+  },
+  { timestamps: { createdAt: "created_at", updatedAt: "updated_at" } },
+);
+
+module.exports = mongoose.model("systemsettings", SystemSettingSchema);
+const mongoose = require("mongoose");
+const bcrypt = require("bcryptjs");
+const UserSchema = new mongoose.Schema(
+  {
+    username: {
+      type: String,
+      unique: true,
+      trim: true,
+      required: true,
+      lowercase: true,
+    },
+    name: { type: String, trim: true, required: true },
+    email: { type: String, trim: true, lowercase: true },
+    phone: { type: String, trim: true, default: null },
+    role: {
+      type: String,
+      enum: ["STUDENT", "STAFF", "LIBRARIAN", "ADMIN", "GUEST"],
+      default: "STUDENT",
+    },
+    password: { type: String, select: false },
+    profile_picture: { type: String, default: null },
+    nrc_number: { type: String, trim: true, default: null },
+    address: { type: String, trim: true, default: null },
+    status: {
+      type: String,
+      enum: ["ACTIVE", "INACTIVE", "GRADUATED", "SUSPENDED"],
+      default: "INACTIVE",
+    },
+    is_deleted: {
+      type: Boolean,
+      default: false,
+    },
+
+    deleted_at: {
+      type: Date,
+      default: null,
+    },
+    home_institution: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "institutions",
+      default: null,
+    },
+    home_username: { type: String, default: null },
+  },
+  { timestamps: { createdAt: "created_at", updatedAt: "updated_at" } },
+);
+UserSchema.index(
+  { email: 1 },
+  {
+    unique: true,
+    partialFilterExpression: {
+      email: { $exists: true, $type: "string" },
+    },
+  },
+);
+UserSchema.virtual("student", {
+  ref: "students",
+  localField: "_id",
+  foreignField: "user_id",
+  justOne: true,
+});
+
+UserSchema.virtual("staff", {
+  ref: "staffs",
+  localField: "_id",
+  foreignField: "user_id",
+  justOne: true,
+});
+
+UserSchema.set("toJSON", { virtuals: true });
+UserSchema.set("toObject", { virtuals: true });
+module.exports = mongoose.model("users", UserSchema);
+const mongoose = require("mongoose");
+
+const InOutLogSchema = new mongoose.Schema(
+  {
+    user_id: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "users",
+      required: true,
+    },
+    log_type: {
+      type: String,
+      enum: ["IN", "OUT"],
+      required: true,
+    },
+  },
+  { timestamps: { createdAt: "scan_time", updatedAt: false } },
+);
+InOutLogSchema.index(
+  {
+    user_id: 1,
+    log_type: 1,
+    scan_time: 1,
+  },
+  {
+    unique: true,
+  },
+);
+
+InOutLogSchema.index(
+  { scan_time: 1 },
+  { expireAfterSeconds: 365 * 24 * 60 * 60 },
+);
+module.exports = mongoose.model("inoutlogs", InOutLogSchema);
