@@ -17,17 +17,6 @@ const {
   ensureAccessionNumber,
 } = require("../utils/marcHelpers");
 
-async function validateShelfId(shelfId) {
-  if (!shelfId) return null;
-  const shelf = await Shelf.findOne({ _id: shelfId, is_deleted: false });
-  if (!shelf) {
-    const err = new Error("Selected shelf not found or has been deleted.");
-    err.status = 400;
-    throw err;
-  }
-  return shelf._id;
-}
-
 async function validateShelfAndLevel(shelfId, shelfLevel) {
   if (!shelfId) return { shelfId: null, shelfLevel: null };
 
@@ -56,13 +45,131 @@ async function validateShelfAndLevel(shelfId, shelfLevel) {
  * @returns {Promise<{book, copies}>}
  */
 
+const previewAccessionNumbers = async (rawCount = 1) => {
+  const count = Math.min(100, Math.max(1, parseInt(rawCount, 10) || 1));
+
+  const allCopies = await BookCopy.find({
+    accession_number: { $regex: /\d+$/ },
+  })
+    .select("accession_number created_at")
+    .lean();
+
+  let prefix = "";
+  let maxNum = 0;
+  let padLength = 6;
+
+  if (allCopies.length > 0) {
+    const latestCopy = allCopies.reduce((latest, cur) =>
+      new Date(cur.created_at || 0) > new Date(latest.created_at || 0)
+        ? cur
+        : latest,
+    );
+    const latestMatch = latestCopy.accession_number.match(/^(.*?)(\d+)$/);
+    if (latestMatch) {
+      prefix = latestMatch[1];
+      padLength = latestMatch[2].length;
+    }
+
+    for (const item of allCopies) {
+      const match = item.accession_number.match(/^(.*?)(\d+)$/);
+      if (match && match[1] === prefix) {
+        const num = parseInt(match[2], 10);
+        if (num > maxNum) {
+          maxNum = num;
+          padLength = Math.max(padLength, match[2].length);
+        }
+      }
+    }
+  }
+
+  const suggestions = [];
+  let nextNum = maxNum;
+  while (suggestions.length < count) {
+    nextNum += 1;
+    const candidate = `${prefix}${String(nextNum).padStart(padLength, "0")}`;
+    const exists = await BookCopy.exists({ accession_number: candidate });
+    if (!exists) {
+      suggestions.push(candidate);
+    }
+  }
+
+  return suggestions;
+};
+
+const checkExistingAccessionNumbers = async (accessionNumbers = []) => {
+  if (!Array.isArray(accessionNumbers) || accessionNumbers.length === 0) {
+    return [];
+  }
+  const cleaned = accessionNumbers.map((a) => cleanStr(a)).filter(Boolean);
+  if (cleaned.length === 0) return [];
+
+  const existing = await BookCopy.find({
+    accession_number: { $in: cleaned },
+  })
+    .select("accession_number")
+    .lean();
+
+  return existing.map((c) => c.accession_number);
+};
+
 const create = async (form) => {
   if (!cleanStr(form.title) || !cleanStr(form.author)) {
     throw { status: 400, message: "Title and Author are required." };
   }
-  if (!form.copyCount || form.copyCount < 1) {
+  const copyCount = Number(form.copyCount);
+  if (!copyCount || copyCount < 1) {
     throw { status: 400, message: "At least 1 copy is required." };
   }
+
+  let cleanAccessionNumbers = [];
+  if (
+    Array.isArray(form.accessionNumbers) &&
+    form.accessionNumbers.length > 0
+  ) {
+    if (form.accessionNumbers.length !== copyCount) {
+      throw {
+        status: 400,
+        message: `Expected ${copyCount} accession number(s), but received ${form.accessionNumbers.length}.`,
+      };
+    }
+
+    cleanAccessionNumbers = form.accessionNumbers.map((acc) => cleanStr(acc));
+
+    if (cleanAccessionNumbers.some((acc) => !acc)) {
+      throw {
+        status: 400,
+        message: "All copies must have a valid accession number.",
+      };
+    }
+
+    // Form တစ်ခုတည်းအတွင်း တူညီနေခြင်း ရှိ/မရှိ စစ်ဆေးခြင်း
+    const uniqueSet = new Set(cleanAccessionNumbers);
+    if (uniqueSet.size !== cleanAccessionNumbers.length) {
+      throw {
+        status: 400,
+        message:
+          "Duplicate accession numbers are not allowed in the same entry.",
+      };
+    }
+
+    // Database ထဲတွင် ရှိပြီးသား ဟုတ်/မဟုတ် စစ်ဆေးခြင်း
+    const existingCopies = await BookCopy.find({
+      accession_number: { $in: cleanAccessionNumbers },
+    })
+      .select("accession_number")
+      .lean();
+
+    if (existingCopies.length > 0) {
+      const taken = existingCopies.map((c) => c.accession_number).join(", ");
+      throw {
+        status: 409,
+        message: `Accession number already exists: ${taken}`,
+      };
+    }
+  } else {
+    cleanAccessionNumbers = await previewAccessionNumbers(copyCount);
+  }
+
   const { shelfId, shelfLevel } = await validateShelfAndLevel(
     form.shelfId,
     form.shelfLevel,
@@ -103,14 +210,11 @@ const create = async (form) => {
   const createdBook = await book.save();
 
   const createdCopies = [];
-  for (let i = 1; i <= form.copyCount; i++) {
-    const accessionNumber = await ensureAccessionNumber(
-      form.accessionNumber || null,
-    );
+  for (let i = 0; i < copyCount; i++) {
     const copy = new BookCopy({
       book_id: createdBook._id,
-      accession_number: accessionNumber,
-      copy_number: i,
+      accession_number: cleanAccessionNumbers[i],
+      copy_number: i + 1,
       shelf_id: shelfId,
       shelf_level: shelfLevel,
       price: normalizePrice(form.price) ?? null,
@@ -126,23 +230,36 @@ const create = async (form) => {
 };
 
 const addCopy = async (bookId, req) => {
-  const { copyCount, shelfId, shelfLevel, price, acquiredDate } = req.body;
+  const {
+    copyCount,
+    shelfId,
+    shelfLevel,
+    price,
+    acquiredDate,
+    accessionNumbers,
+  } = req.body;
+  const count = Number(copyCount);
 
-  if (!copyCount || copyCount < 1) {
+  if (!count || count < 1) {
     throw { status: 400, message: "At least 1 copy is required." };
   }
+
   const book = await Book.findById(bookId);
   if (!book) throw { status: 404, message: "Book not found." };
+
+  const cleanAccessionNumbers = await resolveAccessionNumbers(
+    accessionNumbers,
+    count,
+  );
 
   const { shelfId: validShelfId, shelfLevel: validShelfLevel } =
     await validateShelfAndLevel(shelfId, shelfLevel);
 
   const createdCopies = [];
-  for (let i = 1; i <= copyCount; i++) {
-    const accessionNumber = await ensureAccessionNumber(null);
+  for (let i = 0; i < count; i++) {
     const copy = new BookCopy({
       book_id: book._id,
-      accession_number: accessionNumber,
+      accession_number: cleanAccessionNumbers[i],
       shelf_id: validShelfId,
       shelf_level: validShelfLevel,
       price: normalizePrice(price) ?? null,
@@ -225,7 +342,7 @@ const getAll = async (query) => {
     } else if (query.availability === "borrowed") {
       filter._id = { $in: borrowedBookIds }; // Portal အတွက်
     } else if (query.availability === "unavailable") {
-      filter._id = { $in: unavailableBookIds }; // Admin အတွက် (မပျက်အောင်ထားသည်)
+      filter._id = { $in: unavailableBookIds }; // Admin အတွက်
     }
   }
   const [books, total] = await Promise.all([
@@ -639,6 +756,52 @@ const getAllForPortal = async (query) => {
   };
 };
 
+async function resolveAccessionNumbers(rawAccessionNumbers, copyCount) {
+  if (Array.isArray(rawAccessionNumbers) && rawAccessionNumbers.length > 0) {
+    if (rawAccessionNumbers.length !== copyCount) {
+      throw {
+        status: 400,
+        message: `Expected ${copyCount} accession number(s), but received ${rawAccessionNumbers.length}.`,
+      };
+    }
+
+    const cleaned = rawAccessionNumbers.map((acc) => cleanStr(acc));
+
+    if (cleaned.some((acc) => !acc)) {
+      throw {
+        status: 400,
+        message: "All copies must have a valid accession number.",
+      };
+    }
+
+    if (new Set(cleaned).size !== cleaned.length) {
+      throw {
+        status: 400,
+        message:
+          "Duplicate accession numbers are not allowed in the same entry.",
+      };
+    }
+
+    const existingCopies = await BookCopy.find({
+      accession_number: { $in: cleaned },
+    })
+      .select("accession_number")
+      .lean();
+
+    if (existingCopies.length > 0) {
+      const taken = existingCopies.map((c) => c.accession_number).join(", ");
+      throw {
+        status: 409,
+        message: `Accession number already exists: ${taken}`,
+      };
+    }
+
+    return cleaned;
+  }
+
+  return previewAccessionNumbers(copyCount);
+}
+
 /**
  * @param {Buffer} fileBuffer
  * @returns {Promise<{imported:number, skipped:number, errors:number, errorDetails:string[]}>}
@@ -656,4 +819,6 @@ module.exports = {
   getAllForLibrarian,
   getAllForPortal,
   validateShelfAndLevel,
+  previewAccessionNumbers,
+  checkExistingAccessionNumbers,
 };

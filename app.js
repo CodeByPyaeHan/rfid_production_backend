@@ -28,17 +28,19 @@ const { initSocket } = require("./sockets/socketServer");
 const mqttService = require("./services/mqtt_service");
 const { formatDuplicateKeyMessage } = require("./utils/duplicateKeyError");
 
+const allowedOrigins = process.env.CORS_ORIGINS
+  ? process.env.CORS_ORIGINS.split(",")
+      .map((origin) => origin.trim())
+      .filter(Boolean)
+  : ["http://localhost:5173"];
+
 const app = express();
 app.set("trust proxy", true);
 app.use(cookieParser());
 
 app.use(
   cors({
-    origin: [
-      "http://localhost:5173",
-      "http://localhost:5174",
-      "http://localhost:5175",
-    ],
+    origin: allowedOrigins,
     methods: ["GET", "POST", "PUT", "DELETE", "PATCH"],
     credentials: true,
     allowedHeaders: ["Content-Type", "Authorization", "x-kiosk-key"],

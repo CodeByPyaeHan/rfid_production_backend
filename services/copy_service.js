@@ -150,8 +150,15 @@ const getAll = async ({
 };
 
 const update = async (id, payload) => {
-  const { status, price, acquired_date, acquired_method, shelfId, shelfLevel } =
-    payload;
+  const {
+    accession_number,
+    status,
+    price,
+    acquired_date,
+    acquired_method,
+    shelfId,
+    shelfLevel,
+  } = payload;
 
   const copy = await BookCopy.findById(id);
   if (!copy) {
@@ -161,6 +168,30 @@ const update = async (id, payload) => {
   }
 
   const updateData = {};
+
+  if (accession_number !== undefined) {
+    const cleanAcc = String(accession_number).trim();
+    if (!cleanAcc) {
+      const err = new Error("Accession number cannot be empty.");
+      err.status = 400;
+      throw err;
+    }
+
+    if (cleanAcc !== copy.accession_number) {
+      const duplicate = await BookCopy.exists({
+        accession_number: cleanAcc,
+        _id: { $ne: id },
+      });
+      if (duplicate) {
+        const err = new Error(`Accession number "${cleanAcc}" already exists.`);
+        err.status = 409;
+        throw err;
+      }
+    }
+
+    updateData.accession_number = cleanAcc;
+  }
+
   if (status !== undefined) updateData.status = status;
   if (price !== undefined) updateData.price = normalizePrice(price);
   if (acquired_method !== undefined) {

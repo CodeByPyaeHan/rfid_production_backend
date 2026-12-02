@@ -48,6 +48,11 @@ const documentTypeSchema = joi
   .default("book");
 
 const catalogSchema = joi.object({
+  accessionNumbers: joi
+    .array()
+    .items(joi.string().trim().required())
+    .min(1)
+    .optional(),
   title: joi.string().min(1).max(500).required(),
   author: joi.string().min(1).max(300).required(),
   isbn_number: isbnSchema,
@@ -157,6 +162,11 @@ const bookSchema = {
 
   update: catalogSchema.fork(["copyCount"], (schema) => schema.optional()),
   addCopy: joi.object({
+    accessionNumbers: joi
+      .array()
+      .items(joi.string().trim().required())
+      .min(1)
+      .optional(),
     copyCount: joi.number().integer().min(1).max(100).required(),
     shelfId: joi.string().hex().length(24),
     shelfLevel: joi.string().trim().max(20).allow("", null).optional(),
@@ -199,6 +209,10 @@ const bookSchema = {
 
 const bookCopySchema = {
   update: joi.object({
+    accession_number: joi
+      .alternatives()
+      .try(joi.string().trim().max(30), joi.number())
+      .allow("", null),
     shelfId: joi.string().hex().length(24),
     shelfLevel: joi.string().trim().max(20).allow("", null).optional(),
     price: joi.string().max(15),

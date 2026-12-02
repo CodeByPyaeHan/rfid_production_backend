@@ -4,14 +4,19 @@ const { activeLoginSessions } = require("../sockets/activeLoginSessions");
 
 let io = null;
 
-function initSocket(httpServer) {
+function getAllowedOrigins() {
+  if (!process.env.CORS_ORIGINS) {
+    return ["http://localhost:5173"];
+  }
+  return process.env.CORS_ORIGINS.split(",")
+    .map((origin) => origin.trim())
+    .filter(Boolean);
+}
+
+function initSocket(httpServer, allowedOrigins = getAllowedOrigins()) {
   io = new Server(httpServer, {
     cors: {
-      origin: [
-        "http://localhost:5173",
-        "http://localhost:5174",
-        "http://localhost:5175",
-      ],
+      origin: allowedOrigins,
       credentials: true,
     },
   });

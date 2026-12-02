@@ -105,6 +105,19 @@ const create = asyncHandler(async (req, res) => {
   );
 });
 
+const getNextAccessionNumbers = asyncHandler(async (req, res) => {
+  const count = req.query.count || 1;
+  const result = await BookService.previewAccessionNumbers(count);
+  return Msg(res, "Next accession numbers generated.", result);
+});
+
+const checkAccessionNumbers = asyncHandler(async (req, res) => {
+  const { accessionNumbers } = req.body;
+  const existing =
+    await BookService.checkExistingAccessionNumbers(accessionNumbers);
+  return Msg(res, "Accession numbers checked.", { existing });
+});
+
 module.exports = {
   addCopy,
   getAll,
@@ -118,4 +131,6 @@ module.exports = {
   restore,
   getAllForLibrarian,
   getAllForPortal,
+  getNextAccessionNumbers,
+  checkAccessionNumbers,
 };

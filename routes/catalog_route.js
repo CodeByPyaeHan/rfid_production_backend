@@ -139,4 +139,19 @@ router.delete(
   validateManager(),
   CopyController.hardDelete,
 );
+
+router.get(
+  "/next-accession-numbers",
+  validateToken,
+  validateManager(),
+  controller.getNextAccessionNumbers,
+);
+
+router.post(
+  "/check-accession-numbers",
+  validateToken,
+  validateManager(),
+  controller.checkAccessionNumbers,
+);
+
 module.exports = router;
