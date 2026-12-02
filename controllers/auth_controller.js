@@ -29,13 +29,24 @@ function httpError(msg, status) {
   return e;
 }
 
-const REFRESH_COOKIE_OPTIONS = {
-  httpOnly: true,
-  secure: process.env.NODE_ENV === "production",
-  sameSite: "strict",
-  path: "/api/auth",
-  maxAge: 7 * 24 * 60 * 60 * 1000,
-};
+function getRefreshCookieOptions(req) {
+  const forwardedProto = String(req.headers["x-forwarded-proto"] || "")
+    .split(",")[0]
+    .trim()
+    .toLowerCase();
+  const origin = String(req.get("origin") || "").toLowerCase();
+
+  const isHttps =
+    req.secure || forwardedProto === "https" || origin.startsWith("https://");
+
+  return {
+    httpOnly: true,
+    secure: isHttps,
+    sameSite: "lax",
+    path: "/api/auth",
+    maxAge: 7 * 24 * 60 * 60 * 1000,
+  };
+}
 
 const loginHandler = asyncHandler(async (req, res) => {
   if (isMobile(req))
@@ -46,7 +57,7 @@ const loginHandler = asyncHandler(async (req, res) => {
     );
 
   const result = await loginService(req.body);
-  res.cookie("refreshToken", result.refreshToken, REFRESH_COOKIE_OPTIONS);
+  res.cookie("refreshToken", result.refreshToken, getRefreshCookieOptions(req));
 
   return Msg(res, "Login successful.", {
     accessToken: result.accessToken,
@@ -77,7 +88,8 @@ const logoutHandler = asyncHandler(async (req, res) => {
     return Msg(res, "Logged out successfully.", null);
   }
 
-  res.clearCookie("refreshToken", { path: "/api/auth" });
+  const { maxAge, ...clearOptions } = getRefreshCookieOptions(req);
+  res.clearCookie("refreshToken", clearOptions);
   return Msg(res, "Logged out successfully.", null);
 });
 
@@ -100,7 +112,11 @@ const rfidLoginHandler = asyncHandler(async (req, res) => {
   const result = await rfidLoginService(req.body.identifier);
 
   if (!result.requiresPassword) {
-    res.cookie("refreshToken", result.refreshToken, REFRESH_COOKIE_OPTIONS);
+    res.cookie(
+      "refreshToken",
+      result.refreshToken,
+      getRefreshCookieOptions(req),
+    );
     return Msg(res, "Login successful.", {
       accessToken: result.accessToken,
       user: result.user,
