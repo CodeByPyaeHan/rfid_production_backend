@@ -13,8 +13,8 @@ function httpError(msg, status) {
 
 const add = async ({ identifier, log_type }) => {
   if (!identifier?.trim()) throw httpError("identifier is required.", 400);
-  if (!["IN", "OUT"].includes(log_type))
-    throw httpError("log_type must be IN or OUT.", 400);
+  if (!["ENTRY", "EXIT"].includes(log_type))
+    throw httpError("log_type must be ENTRY or EXIT.", 400);
 
   const user = await User.findOne({
     username: identifier.trim().toLowerCase(),
@@ -114,7 +114,6 @@ const getAll = async (query = {}) => {
   };
 };
 
-// ── Analysis Aggregation (Weekly / Monthly / Yearly) ─────────────
 const getAnalysis = async (query = {}) => {
   const { timeframe = "weekly", role } = query;
   const tz = "+06:30";
@@ -125,10 +124,10 @@ const getAnalysis = async (query = {}) => {
 
   if (timeframe === "yearly") {
     start = new Date(now.getFullYear(), 0, 1, 0, 0, 0, 0);
-    dateFormat = "%m"; // "01" .. "12"
+    dateFormat = "%m";
   } else if (timeframe === "monthly") {
     start = new Date(now.getFullYear(), now.getMonth(), 1, 0, 0, 0, 0);
-    dateFormat = "%d"; // "01" .. "31"
+    dateFormat = "%d";
   } else {
     start = new Date(now);
     start.setDate(now.getDate() - 6);
@@ -224,8 +223,8 @@ const getAnalysis = async (query = {}) => {
       const key = String(m + 1).padStart(2, "0");
       bucketMap.set(key, {
         label: MONTHS[m],
-        IN: 0,
-        OUT: 0,
+        ENTRY: 0,
+        EXIT: 0,
         STUDENT: 0,
         STAFF: 0,
       });
@@ -240,8 +239,8 @@ const getAnalysis = async (query = {}) => {
       const key = String(d).padStart(2, "0");
       bucketMap.set(key, {
         label: `${d} ${MONTHS[now.getMonth()]}`,
-        IN: 0,
-        OUT: 0,
+        ENTRY: 0,
+        EXIT: 0,
         STUDENT: 0,
         STAFF: 0,
       });
@@ -256,8 +255,8 @@ const getAnalysis = async (query = {}) => {
       const key = `${yyyy}-${mm}-${dd}`;
       bucketMap.set(key, {
         label: `${DAYS[d.getDay()]} (${d.getDate()}/${d.getMonth() + 1})`,
-        IN: 0,
-        OUT: 0,
+        ENTRY: 0,
+        EXIT: 0,
         STUDENT: 0,
         STAFF: 0,
       });
@@ -271,11 +270,11 @@ const getAnalysis = async (query = {}) => {
     const { bucket, log_type } = item._id;
     const count = item.count;
     const entry = bucketMap.get(bucket);
-    if (entry && (log_type === "IN" || log_type === "OUT")) {
+    if (entry && (log_type === "ENTRY" || log_type === "EXIT")) {
       entry[log_type] += count;
     }
-    if (log_type === "IN") totalIn += count;
-    if (log_type === "OUT") totalOut += count;
+    if (log_type === "ENTRY") totalIn += count;
+    if (log_type === "EXIT") totalOut += count;
   }
 
   for (const item of agg?.roleTimeline || []) {
@@ -288,8 +287,8 @@ const getAnalysis = async (query = {}) => {
 
   const series = Array.from(bucketMap.values());
   const peak = series.reduce(
-    (best, cur) => (cur.IN + cur.OUT > best.IN + best.OUT ? cur : best),
-    { label: "—", IN: 0, OUT: 0, STUDENT: 0, STAFF: 0 },
+    (best, cur) => (cur.ENTRY + cur.EXIT > best.ENTRY + best.EXIT ? cur : best),
+    { label: "—", ENTRY: 0, EXIT: 0, STUDENT: 0, STAFF: 0 },
   );
 
   return {
@@ -300,7 +299,9 @@ const getAnalysis = async (query = {}) => {
       totalOut,
       totalScans: totalIn + totalOut,
       peakLabel:
-        peak.IN + peak.OUT > 0 ? `${peak.label} (${peak.IN + peak.OUT})` : "—",
+        peak.ENTRY + peak.EXIT > 0
+          ? `${peak.label} (${peak.ENTRY + peak.EXIT})`
+          : "—",
     },
   };
 };
@@ -379,10 +380,10 @@ const validateAndPartitionRows = async (rows) => {
       });
       return;
     }
-    if (!["IN", "OUT"].includes(row.log_type)) {
+    if (!["ENTRY", "EXIT"].includes(row.log_type)) {
       errors.push({
         row: rowNum,
-        reason: "log_type must be IN or OUT.",
+        reason: "log_type must be ENTRY or EXIT.",
         data: row,
       });
       return;

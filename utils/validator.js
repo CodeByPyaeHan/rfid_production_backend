@@ -81,13 +81,47 @@ module.exports = {
     }
   },
 
+  optionalToken: async (req, res, next) => {
+    const authHeader = req.headers.authorization;
+
+    if (!authHeader?.startsWith("Bearer ")) {
+      req.userId = null;
+      req.user = null;
+      return next();
+    }
+
+    const token = authHeader.split(" ")[1];
+
+    try {
+      const decoded = jwt.verify(token, process.env.JWT_ACCESS_SECRET);
+      const userId = decoded.userId;
+
+      const user = await UserService.getById(userId);
+      if (!user) {
+        req.userId = null;
+        req.user = null;
+        return next();
+      }
+
+      req.userId = userId;
+      req.user = user;
+      return next();
+    } catch {
+      req.userId = null;
+      req.user = null;
+      return next();
+    }
+  },
+
   validateManager: () => {
     return (req, res, next) => {
       const role = req.user?.role?.toUpperCase();
       if (role === "ADMIN" || role === "LIBRARIAN") {
         next();
       } else {
-        next(new Error("You have no permission to use this route"));
+        const err = new Error("You have no permission to use this route");
+        err.status = 403;
+        next(err);
       }
     };
   },
@@ -100,7 +134,9 @@ module.exports = {
       if (req.user && allowedRoles.includes(userRole)) {
         next();
       } else {
-        next(new Error("You have no permission to use this route"));
+        const err = new Error("You have no permission to use this route");
+        err.status = 403;
+        next(err);
       }
     };
   },

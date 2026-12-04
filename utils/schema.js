@@ -491,7 +491,7 @@ const semesterSchema = {
 const inOutLogSchema = {
   create: joi.object({
     identifier: joi.string().trim().min(1).required(),
-    log_type: joi.string().valid("IN", "OUT").required(),
+    log_type: joi.string().valid("ENTRY", "EXIT").required(),
   }),
 };
 

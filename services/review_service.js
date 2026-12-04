@@ -18,7 +18,6 @@ const stripControl = (s) =>
     .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, "")
     .trim();
 
-// "Mg Pyae Han Thaw" → "Mg P. H. T." — other students must not see full names
 function displayName(name) {
   const parts = String(name || "")
     .trim()
@@ -41,8 +40,8 @@ const assertBook = async (bookId) => {
   if (!book) throw httpError("Book not found.", 404);
 };
 
-// Any Circulation row for any copy of this book (soft-deleted copies included)
 const hasBorrowed = async (userId, bookId) => {
+  if (!userId) return false;
   const copyIds = await BookCopy.find({ book_id: bookId }).distinct("_id");
   if (copyIds.length === 0) return false;
   return !!(await Circulation.exists({
@@ -72,10 +71,11 @@ const getSummary = async (bookId) => {
 };
 
 const getEligibility = async (viewer, bookId, mine) => {
+  if (!viewer?.id) return { can_review: false, reason: "login_required" };
   if (!PATRON_ROLES.includes(viewer.role))
     return { can_review: false, reason: "role_not_allowed" };
   if (mine?.is_hidden) return { can_review: false, reason: "removed" };
-  if (mine) return { can_review: true, reason: null }; // already reviewed → borrow was proven; may edit
+  if (mine) return { can_review: true, reason: null };
   return (await hasBorrowed(viewer.id, bookId))
     ? { can_review: true, reason: null }
     : { can_review: false, reason: "borrow_required" };
@@ -85,6 +85,7 @@ const getForBook = async (viewer, bookId, page = 1) => {
   await assertBook(bookId);
   const pageNo = Math.max(1, parseInt(page) || 1);
   const filter = { book_id: oid(bookId), is_hidden: { $ne: true } };
+  const viewerId = viewer?.id || null;
 
   const [summary, rows, total, mine] = await Promise.all([
     getSummary(bookId),
@@ -95,7 +96,9 @@ const getForBook = async (viewer, bookId, page = 1) => {
       .populate("user_id", "name role")
       .lean(),
     Review.countDocuments(filter),
-    Review.findOne({ book_id: oid(bookId), user_id: viewer.id }).lean(),
+    viewerId
+      ? Review.findOne({ book_id: oid(bookId), user_id: viewerId }).lean()
+      : Promise.resolve(null),
   ]);
 
   return {
@@ -110,7 +113,7 @@ const getForBook = async (viewer, bookId, page = 1) => {
         name: displayName(r.user_id?.name),
         role: r.user_id?.role ?? null,
       },
-      is_mine: String(r.user_id?._id) === String(viewer.id),
+      is_mine: viewerId ? String(r.user_id?._id) === String(viewerId) : false,
     })),
     my_review:
       mine && !mine.is_hidden
@@ -151,7 +154,7 @@ const upsert = async (viewer, bookId, { rating, comment }) => {
   try {
     return await Review.findOneAndUpdate(filter, update, opts);
   } catch (err) {
-    if (err.code !== 11000) throw err; // lost an upsert race against our own double-submit
+    if (err.code !== 11000) throw err;
     return await Review.findOneAndUpdate(filter, update, opts);
   }
 };

@@ -9,7 +9,7 @@ const InOutLogSchema = new mongoose.Schema(
     },
     log_type: {
       type: String,
-      enum: ["IN", "OUT"],
+      enum: ["ENTRY", "EXIT"],
       required: true,
     },
   },

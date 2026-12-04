@@ -709,6 +709,77 @@ const getAllForLibrarian = async (query) => {
   };
 };
 
+// const getAllForPortal = async (query) => {
+//   const { page, limit } = getPagination(query);
+//   const search = query.search?.trim() || "";
+
+//   const filter = { is_deleted: false };
+
+//   if (search) Object.assign(filter, buildSearchFilter(search, query.search_by));
+//   if (query.class_number) {
+//     const cnFilter = buildClassNumberFilter(query.class_number);
+//     if (cnFilter) Object.assign(filter, cnFilter);
+//   }
+//   if (["available", "borrowed"].includes(query.availability)) {
+//     const { availableIds, borrowedIds } = await getAvailabilityBookIds();
+//     filter._id = {
+//       $in: query.availability === "available" ? availableIds : borrowedIds,
+//     };
+//   }
+
+//   const { books, total } = await runPaginatedQuery({
+//     filter,
+//     page,
+//     limit,
+//     selectFields:
+//       "title author isbn_number class_number publisher pub_year document_type material_type keywords  loan_policy cover_image_url",
+//   });
+
+//   const bookIds = books.map((b) => b._id);
+//   const countMap = await getCopyCounts(bookIds);
+
+//   const data = books.map((b) => {
+//     const c = countMap[b._id.toString()] || {
+//       total: 0,
+//       available: 0,
+//       borrowed: 0,
+//     };
+//     return {
+//       ...b.toObject(),
+//       copies: { total: c.total, available: c.available, borrowed: c.borrowed },
+//     };
+//   });
+
+//   return {
+//     data,
+//     pagination: { page, limit, total, totalPages: Math.ceil(total / limit) },
+//   };
+// };
+
+const getShelfMap = async (bookIds) => {
+  if (!bookIds || bookIds.length === 0) return {};
+
+  const copies = await BookCopy.find({
+    book_id: { $in: bookIds },
+    is_deleted: { $ne: true },
+    status: { $ne: "lost" },
+  })
+    .populate("shelf_id", "shelf_code")
+    .lean();
+
+  const shelfMap = {};
+  for (const copy of copies) {
+    const key = copy.book_id?.toString();
+    if (!key || shelfMap[key]) continue;
+
+    const code = copy.shelf_id?.shelf_code;
+    if (code) {
+      shelfMap[key] = copy.shelf_level ? `${code}-${copy.shelf_level}` : code;
+    }
+  }
+  return shelfMap;
+};
+
 const getAllForPortal = async (query) => {
   const { page, limit } = getPagination(query);
   const search = query.search?.trim() || "";
@@ -732,21 +803,33 @@ const getAllForPortal = async (query) => {
     page,
     limit,
     selectFields:
-      "title author isbn_number class_number publisher pub_year document_type material_type keywords  loan_policy cover_image_url",
+      "title author isbn_number class_number publisher pub_year document_type material_type keywords loan_policy cover_image_url",
   });
 
   const bookIds = books.map((b) => b._id);
-  const countMap = await getCopyCounts(bookIds);
+  const [countMap, shelfMap] = await Promise.all([
+    getCopyCounts(bookIds),
+    getShelfMap(bookIds),
+  ]);
 
   const data = books.map((b) => {
-    const c = countMap[b._id.toString()] || {
+    const idStr = b._id.toString();
+    const c = countMap[idStr] || {
       total: 0,
       available: 0,
       borrowed: 0,
     };
+    const shelfLocation = shelfMap[idStr] || null;
+
     return {
       ...b.toObject(),
-      copies: { total: c.total, available: c.available, borrowed: c.borrowed },
+      shelf_location: shelfLocation,
+      copies: {
+        total: c.total,
+        available: c.available,
+        borrowed: c.borrowed,
+        shelf_location: shelfLocation,
+      },
     };
   });
 

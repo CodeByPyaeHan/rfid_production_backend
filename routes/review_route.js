@@ -1,14 +1,18 @@
 const express = require("express");
 const router = express.Router();
 const controller = require("../controllers/review_controller");
-const { validateToken, validateRole, validateManager, validateBody } = require(
-  `../${process.env.FACADE_PATH}`,
-);
+const {
+  validateToken,
+  validateRole,
+  optionalToken,
+  validateManager,
+  validateBody,
+} = require(`../${process.env.FACADE_PATH}`);
 const { reviewSchema } = require("../utils/schema");
 
 const patron = validateRole("STUDENT", "STAFF");
 
-router.get("/book/:bookId", validateToken, controller.getForBook);
+router.get("/book/:bookId", optionalToken, controller.getForBook);
 router.put(
   "/book/:bookId",
   validateToken,

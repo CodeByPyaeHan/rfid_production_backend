@@ -4,6 +4,7 @@ const {
   validateToken,
   validateRole,
   validateManager,
+  optionalToken,
 } = require("./validator");
 const { Msg, escapeRegex, RDB, TOKEN, ENCODER } = require("./util");
 module.exports = {
@@ -14,6 +15,7 @@ module.exports = {
   validateRole,
   validateBody,
   validateManager,
+  optionalToken,
   RDB,
   TOKEN,
   ENCODER,
