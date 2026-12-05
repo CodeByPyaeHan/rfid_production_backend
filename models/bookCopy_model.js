@@ -1,5 +1,4 @@
 const mongoose = require("mongoose");
-
 const BookCopySchema = new mongoose.Schema(
   {
     book_id: {

@@ -1,8 +1,10 @@
+const xlsx = require("xlsx");
 const Book = require("../models/book_model");
 const BookCopy = require("../models/bookCopy_model");
 const Shelf = require("../models/shelf_model");
 const { buildMarcJsonFromForm } = require("../mappers/marc.maper");
 const { downloadExternalImageAsCover } = require("../utils/downloadImage");
+const { COL } = require("../utils/excelColumns");
 const {
   buildClassNumberFilter,
   buildSearchFilter,
@@ -14,7 +16,6 @@ const {
   cleanStr,
   normalizePrice,
   normalizeDate,
-  ensureAccessionNumber,
 } = require("../utils/marcHelpers");
 
 async function validateShelfAndLevel(shelfId, shelfLevel) {
@@ -40,6 +41,7 @@ async function validateShelfAndLevel(shelfId, shelfLevel) {
 
   return { shelfId: shelf._id, shelfLevel: cleanLevel };
 }
+
 /**
  * @param {Object} form
  * @returns {Promise<{book, copies}>}
@@ -709,53 +711,6 @@ const getAllForLibrarian = async (query) => {
   };
 };
 
-// const getAllForPortal = async (query) => {
-//   const { page, limit } = getPagination(query);
-//   const search = query.search?.trim() || "";
-
-//   const filter = { is_deleted: false };
-
-//   if (search) Object.assign(filter, buildSearchFilter(search, query.search_by));
-//   if (query.class_number) {
-//     const cnFilter = buildClassNumberFilter(query.class_number);
-//     if (cnFilter) Object.assign(filter, cnFilter);
-//   }
-//   if (["available", "borrowed"].includes(query.availability)) {
-//     const { availableIds, borrowedIds } = await getAvailabilityBookIds();
-//     filter._id = {
-//       $in: query.availability === "available" ? availableIds : borrowedIds,
-//     };
-//   }
-
-//   const { books, total } = await runPaginatedQuery({
-//     filter,
-//     page,
-//     limit,
-//     selectFields:
-//       "title author isbn_number class_number publisher pub_year document_type material_type keywords  loan_policy cover_image_url",
-//   });
-
-//   const bookIds = books.map((b) => b._id);
-//   const countMap = await getCopyCounts(bookIds);
-
-//   const data = books.map((b) => {
-//     const c = countMap[b._id.toString()] || {
-//       total: 0,
-//       available: 0,
-//       borrowed: 0,
-//     };
-//     return {
-//       ...b.toObject(),
-//       copies: { total: c.total, available: c.available, borrowed: c.borrowed },
-//     };
-//   });
-
-//   return {
-//     data,
-//     pagination: { page, limit, total, totalPages: Math.ceil(total / limit) },
-//   };
-// };
-
 const getShelfMap = async (bookIds) => {
   if (!bookIds || bookIds.length === 0) return {};
 
@@ -885,6 +840,105 @@ async function resolveAccessionNumbers(rawAccessionNumbers, copyCount) {
   return previewAccessionNumbers(copyCount);
 }
 
+const LOAN_POLICY_MM = {
+  LOANABLE: "ငှား",
+  NOT_LOANABLE: "မငှား",
+  STAFF_ONLY: "ဆရာများသာ",
+};
+
+function formatDateDDMMYYYY(dateVal) {
+  if (!dateVal) return "";
+  const d = new Date(dateVal);
+  if (isNaN(d.getTime())) return "";
+  const dd = String(d.getDate()).padStart(2, "0");
+  const mm = String(d.getMonth() + 1).padStart(2, "0");
+  const yyyy = d.getFullYear();
+  return `${dd}/${mm}/${yyyy}`;
+}
+
+function getAddedAuthor(field700, index) {
+  if (!field700) return "";
+  if (Array.isArray(field700)) return field700[index]?.a || "";
+  return index === 0 ? field700.a || "" : "";
+}
+
+const exportExcel = async (query = {}) => {
+  const filter = buildLibrarianFilter(query);
+  const includeDeleted = query.includeDeleted === "true";
+
+  const matchingBooks = await Book.find(filter).select("_id").lean();
+  const bookIds = matchingBooks.map((b) => b._id);
+
+  const copies =
+    bookIds.length > 0
+      ? await BookCopy.find({
+          book_id: { $in: bookIds },
+          is_deleted: includeDeleted ? true : { $ne: true },
+        })
+          .populate("book_id")
+          .populate("shelf_id", "shelf_code")
+          .sort({ accession_number: 1 })
+          .lean()
+      : [];
+
+  const rows = copies
+    .filter((c) => c.book_id)
+    .map((c) => {
+      const b = c.book_id;
+      const m = b.marc_json || {};
+
+      const shelfLoc = c.shelf_id?.shelf_code
+        ? c.shelf_level
+          ? `${c.shelf_id.shelf_code}-${c.shelf_level}`
+          : c.shelf_id.shelf_code
+        : "";
+
+      const priceStr =
+        c.price?.raw ||
+        (c.price?.amount
+          ? `${c.price.amount}${c.price.currency ? ` ${c.price.currency}` : ""}`
+          : "");
+
+      return {
+        [COL.accession]: c.accession_number || "",
+        [COL.date]: formatDateDDMMYYYY(c.acquired_date),
+        [COL.author]: b.author || "",
+        [COL.title]: b.title || "",
+        [COL.pubPlace]: m["264"]?.a || m["260"]?.a || "",
+        [COL.publisher]: b.publisher || m["264"]?.b || m["260"]?.b || "",
+        [COL.edition]: m["250"]?.a || "",
+        [COL.year]: b.pub_year || m["264"]?.c || m["260"]?.c || "",
+        [COL.price]: priceStr,
+        [COL.classNumber]: b.class_number || "",
+        [COL.shelfLoc]: shelfLoc,
+        [COL.acquired_method]: c.acquired_method || "",
+        [COL.note]: m["520"]?.a || "",
+        [COL.genNote]: m["500"]?.a || "",
+        [COL.subtitle]: m["245"]?.b || "",
+        [COL.authorRole]: m["100"]?.e || "",
+        [COL.author2]: getAddedAuthor(m["700"], 0),
+        [COL.author3]: getAddedAuthor(m["700"], 1),
+        [COL.pages]: m["300"]?.a || "",
+        [COL.illus]: m["300"]?.b || "",
+        [COL.dimensions]: m["300"]?.c || "",
+        [COL.seriesTitle]: m["490"]?.a || "",
+        [COL.isbn_number]: b.isbn_number || "",
+        [COL.bibNote]: m["504"]?.a || "",
+        [COL.ebook_url]: b.ebook_url || m["856"]?.u || "",
+        [COL.keywords]: Array.isArray(b.keywords) ? b.keywords.join(", ") : "",
+        [COL.itemType]: b.material_type || "BOOK",
+        [COL.loanPolicy]: LOAN_POLICY_MM[b.loan_policy] || b.loan_policy || "",
+      };
+    });
+
+  const headers = Object.values(COL);
+  const ws = xlsx.utils.json_to_sheet(rows, { header: headers });
+  ws["!cols"] = headers.map((h) => ({ wch: Math.max(h.length + 4, 18) }));
+
+  const wb = xlsx.utils.book_new();
+  xlsx.utils.book_append_sheet(wb, ws, "Catalog");
+  return xlsx.write(wb, { type: "buffer", bookType: "xlsx" });
+};
 /**
  * @param {Buffer} fileBuffer
  * @returns {Promise<{imported:number, skipped:number, errors:number, errorDetails:string[]}>}
@@ -904,4 +958,5 @@ module.exports = {
   validateShelfAndLevel,
   previewAccessionNumbers,
   checkExistingAccessionNumbers,
+  exportExcel,
 };

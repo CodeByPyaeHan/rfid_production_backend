@@ -6,7 +6,9 @@ const {
 } = require("../utils/token");
 const { ENCODER } = require(`../${process.env.FACADE_PATH}`);
 const { parseUserCardPayload } = require("../utils/rfidPayload");
-
+const MAX_LOGIN_ATTEMPTS = Number(process.env.MAX_LOGIN_ATTEMPTS) || 5;
+const LOCK_TIME_MS =
+  (Number(process.env.LOGIN_LOCK_HOURS) || 24) * 60 * 60 * 1000;
 const toSessionUser = (u) => ({
   _id: u._id,
   username: u.username,
@@ -56,7 +58,17 @@ const verifyCredentials = async ({ username, password }) => {
     throw err;
   }
 
-  // Check whether password has been set
+  if (user.lock_until && user.lock_until > new Date()) {
+    const remainingMs = user.lock_until.getTime() - Date.now();
+    const remainingHours = Math.ceil(remainingMs / (1000 * 60 * 60));
+    const err = new Error(
+      `Account locked due to too many failed attempts. Try again in ${remainingHours} hour(s) or contact a librarian.`,
+    );
+    err.status = 423;
+    err.appCode = "ACCOUNT_LOCKED";
+    throw err;
+  }
+
   if (!user.password) {
     const err = new Error(
       "No password is set for this account. Set one at the library kiosk first.",
@@ -69,10 +81,41 @@ const verifyCredentials = async ({ username, password }) => {
   const isMatch = await ENCODER.compare(password, user.password);
 
   if (!isMatch) {
-    const err = new Error("Invalid username or password.");
+    const isExpiredLock = user.lock_until && user.lock_until <= new Date();
+    const attempts = isExpiredLock ? 1 : (user.failed_login_attempts || 0) + 1;
+
+    const update = { failed_login_attempts: attempts };
+    if (attempts >= MAX_LOGIN_ATTEMPTS) {
+      update.lock_until = new Date(Date.now() + LOCK_TIME_MS);
+    } else if (isExpiredLock) {
+      update.lock_until = null;
+    }
+
+    await User.updateOne({ _id: user._id }, { $set: update });
+
+    if (attempts >= MAX_LOGIN_ATTEMPTS) {
+      const err = new Error(
+        "Too many failed login attempts. Account locked for 24 hours.",
+      );
+      err.status = 423;
+      err.appCode = "ACCOUNT_LOCKED";
+      throw err;
+    }
+
+    const left = MAX_LOGIN_ATTEMPTS - attempts;
+    const err = new Error(
+      `Invalid username or password. ${left} attempt(s) remaining.`,
+    );
     err.status = 401;
     err.appCode = "INVALID_CREDENTIALS";
     throw err;
+  }
+
+  if (user.failed_login_attempts > 0 || user.lock_until) {
+    await User.updateOne(
+      { _id: user._id },
+      { $set: { failed_login_attempts: 0, lock_until: null } },
+    );
   }
 
   return user;
@@ -299,6 +342,22 @@ const getMeService = async (userId) => {
   return result;
 };
 
+const unlockAccountService = async (userId) => {
+  const user = await User.findOneAndUpdate(
+    { _id: userId, is_deleted: false },
+    { $set: { failed_login_attempts: 0, lock_until: null } },
+    { new: true },
+  );
+
+  if (!user) {
+    const err = new Error("User not found.");
+    err.status = 404;
+    throw err;
+  }
+
+  return toSessionUser(user);
+};
+
 module.exports = {
   loginService,
   refreshTokenService,
@@ -308,4 +367,5 @@ module.exports = {
   setInitialPasswordService,
   verifyCredentials,
   toSessionUser,
+  unlockAccountService,
 };

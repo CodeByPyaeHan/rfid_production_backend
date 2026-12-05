@@ -1,5 +1,4 @@
 const mongoose = require("mongoose");
-const bcrypt = require("bcryptjs");
 const UserSchema = new mongoose.Schema(
   {
     username: {
@@ -41,6 +40,14 @@ const UserSchema = new mongoose.Schema(
       default: null,
     },
     home_username: { type: String, default: null },
+    failed_login_attempts: {
+      type: Number,
+      default: 0,
+    },
+    lock_until: {
+      type: Date,
+      default: null,
+    },
   },
   { timestamps: { createdAt: "created_at", updatedAt: "updated_at" } },
 );

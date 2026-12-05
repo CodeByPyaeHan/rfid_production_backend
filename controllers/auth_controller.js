@@ -5,6 +5,7 @@ const crypto = require("crypto");
 const { activeLoginSessions } = require("../sockets/activeLoginSessions");
 const loginSessionTimers = new Map();
 const { publishReaderMode } = require("../services/mqtt_service");
+const { logAudit } = require("../utils/audit");
 
 const mobileSvc = require("../services/mobile_auth_service");
 const isMobile = (req) => req.get("X-Client") === "mobile";
@@ -21,6 +22,7 @@ const {
   changePasswordService,
   rfidLoginService,
   setInitialPasswordService,
+  unlockAccountService,
 } = require("../services/auth_service");
 
 function httpError(msg, status) {
@@ -219,6 +221,16 @@ const closeRfidLoginSession = (req, res) => {
   }
 };
 
+const unlockAccount = asyncHandler(async (req, res) => {
+  const user = await unlockAccountService(req.params.userId);
+  await logAudit(req, {
+    action: "ACCOUNT_UNLOCKED",
+    resource: `user:${user._id}`,
+    severity: "INFO",
+  });
+  Msg(res, "Account unlocked successfully.", user);
+});
+
 module.exports = {
   loginHandler,
   refreshHandler,
@@ -231,4 +243,5 @@ module.exports = {
   generateRfidLoginSession,
   activeLoginSessions,
   closeRfidLoginSession,
+  unlockAccount,
 };

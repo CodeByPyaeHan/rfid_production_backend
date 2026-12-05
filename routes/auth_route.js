@@ -11,10 +11,11 @@ const {
   updateMeHandler,
   generateRfidLoginSession,
   closeRfidLoginSession,
+  unlockAccount,
 } = require("../controllers/auth_controller");
 const { authenticate } = require("../middleware/authenticate");
 const { authSchema } = require("../utils/schema");
-const { validateToken, validateRole, validateBody } = require(
+const { validateToken, validateManager, validateBody } = require(
   `../${process.env.FACADE_PATH}`,
 );
 
@@ -43,6 +44,14 @@ router.put(
   updateMeHandler,
 );
 
+router.patch(
+  "/unlock/:userId",
+  validateToken,
+  validateManager(),
+  unlockAccount,
+);
+
 router.get("/rfid-session", generateRfidLoginSession);
 router.post("/rfid-session/close", closeRfidLoginSession);
+
 module.exports = router;

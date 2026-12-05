@@ -118,6 +118,21 @@ const checkAccessionNumbers = asyncHandler(async (req, res) => {
   return Msg(res, "Accession numbers checked.", { existing });
 });
 
+const exportExcel = asyncHandler(async (req, res) => {
+  const buffer = await BookService.exportExcel(req.query);
+  const dateStr = new Date().toISOString().slice(0, 10);
+
+  res.setHeader(
+    "Content-Type",
+    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  );
+  res.setHeader(
+    "Content-Disposition",
+    `attachment; filename="library_catalog_${dateStr}.xlsx"`,
+  );
+  res.send(buffer);
+});
+
 module.exports = {
   addCopy,
   getAll,
@@ -133,4 +148,5 @@ module.exports = {
   getAllForPortal,
   getNextAccessionNumbers,
   checkAccessionNumbers,
+  exportExcel,
 };

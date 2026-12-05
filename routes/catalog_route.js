@@ -154,4 +154,11 @@ router.post(
   controller.checkAccessionNumbers,
 );
 
+router.get(
+  "/export/excel",
+  validateToken,
+  validateManager(),
+  controller.exportExcel,
+);
+
 module.exports = router;

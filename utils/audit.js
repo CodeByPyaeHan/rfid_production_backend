@@ -14,7 +14,9 @@ async function logAudit(req, { action, resource = null, severity = "INFO" }) {
     if (severity !== "INFO") {
       try {
         const populated = await log.populate("user_id", "username name role");
-        getIO().to("role:ADMIN").emit("audit:new", populated);
+        getIO()
+          .to(["role:ADMIN", "role:LIBRARIAN"])
+          .emit("audit:new", populated);
       } catch (emitErr) {
         console.error("Audit socket emit failed:", emitErr.message);
       }
