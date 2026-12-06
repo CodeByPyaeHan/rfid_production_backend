@@ -33,7 +33,6 @@ const BookSchema = new mongoose.Schema(
       default: false,
     },
     keywords: { type: [String], default: [] },
-
     deleted_at: {
       type: Date,
       default: null,

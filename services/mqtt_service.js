@@ -39,7 +39,13 @@ function setScannerMode(mode) {
 const TOPIC_SUB = process.env.MQTT_TOPIC_SUB || "esp32/to/backend";
 const TOPIC_PUB = process.env.MQTT_TOPIC_PUB || "backend/to/esp32";
 const TOPIC_STATUS_WILDCARD = "kiosk/status/+";
-const KIOSK_DEVICE_ID = process.env.DEFAULT_DEVICE_ID;
+const KIOSK_DEVICE_ID =
+  process.env.KIOSK_DEVICE_ID || process.env.DEFAULT_DEVICE_ID;
+if (!KIOSK_DEVICE_ID) {
+  console.error(
+    "[MQTT] KIOSK_DEVICE_ID / DEFAULT_DEVICE_ID not set - write/borrow/return feedback will NOT be sent",
+  );
+}
 const MIN_BOOKS = Number(process.env.MIN_BOOKS_PER_SESSION) || 1;
 const HEARTBEAT_TIMEOUT_MS = 65000; // ၆၅ စက္ကန့်ကျော် heartbeat မလာရင် offline သတ်မှတ်မယ်
 
