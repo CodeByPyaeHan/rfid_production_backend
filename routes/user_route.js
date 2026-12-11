@@ -103,13 +103,6 @@ router.delete(
   validateRole("ADMIN"),
   userController.forceDropAuthUser,
 );
-router.patch(
-  "/auth/:id/reset-password",
-  validateToken,
-  validateRole("ADMIN"),
-  validateBody(userSchema.resetPassword),
-  userController.resetAuthPassword,
-);
 
 router.get("/:id", validateToken, validateManager(), userController.getUser);
 

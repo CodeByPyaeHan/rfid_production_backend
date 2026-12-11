@@ -148,21 +148,6 @@ const forceDropAuthUser = asyncHandler(async (req, res) => {
   emitUserCountChanged();
 });
 
-const resetAuthPassword = asyncHandler(async (req, res) => {
-  const user = await userService.getById(req.params.id);
-  if (!user) throw httpError("Authorizer Not Found!", 404);
-
-  const hashed = ENCODER.encode(req.body.newPassword);
-  await userService.setPassword(req.params.id, hashed);
-  await logAudit(req, {
-    action: "PASSWORD_RESET_BY_ADMIN",
-    resource: `user:${req.params.id}`,
-    severity: "WARNING",
-  });
-  Msg(res, `Password reset for "${user.username}".`);
-  emitUserCountChanged();
-});
-
 // Student and Staff
 const getAll = asyncHandler(async (req, res, next) => {
   const result = await userService.getAll(req.query);
@@ -601,7 +586,6 @@ module.exports = {
   restoreAuthUser,
   forceDropAuthUser,
 
-  resetAuthPassword,
   RFIDLogin,
   createUser,
   editUser,

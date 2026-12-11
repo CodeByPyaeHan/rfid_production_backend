@@ -62,6 +62,5 @@ router.post("/rfid-session/close", closeRfidLoginSession);
 
 router.post("/forgot-password", requestPasswordReset);
 router.post("/verify-reset-otp", verifyResetOtp);
-router.post("/reset-password", resetPassword);
 
 module.exports = router;
