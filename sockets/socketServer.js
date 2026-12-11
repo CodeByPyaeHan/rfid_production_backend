@@ -98,7 +98,7 @@ function initSocket(httpServer, allowedOrigins = getAllowedOrigins()) {
       // Web users only
       if (
         !isMobileSession &&
-        ["STAFF", "LIBRARIAN", "ADMIN"].includes(socket.user.role)
+        ["LIBRARIAN", "ADMIN"].includes(socket.user.role)
       ) {
         socket.join(`role:${socket.user.role}`);
         socket.join("inout-monitor");

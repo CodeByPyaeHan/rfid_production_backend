@@ -43,8 +43,13 @@ async function runDueSoonReminder() {
   return { checked: dueSoonLoans.length, sent };
 }
 
+// "0 8 * * *"
+// "* * * * *";
 function startDueSoonReminderJob() {
+  let isRunning = false;
   cron.schedule("0 8 * * *", async () => {
+    if (isRunning) return;
+    isRunning = true;
     try {
       const result = await runDueSoonReminder();
       console.log(
@@ -52,6 +57,8 @@ function startDueSoonReminderJob() {
       );
     } catch (err) {
       console.error("[DueSoonReminder] Job failed:", err.message);
+    } finally {
+      isRunning = false;
     }
   });
 }

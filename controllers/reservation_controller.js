@@ -45,7 +45,7 @@ const getById = asyncHandler(async (req, res) => {
   const r = await service.getById(req.params.id);
   if (!r) throw httpError("Reservation not found.", 404);
   const isOwner = r.user_id._id.toString() === getUserId(req).toString();
-  const isStaff = ["STAFF", "LIBRARIAN", "ADMIN"].includes(req.user.role);
+  const isStaff = ["LIBRARIAN", "ADMIN"].includes(req.user.role);
   if (!isOwner && !isStaff) throw httpError("Not authorized.", 403);
   Msg(res, "Reservation detail.", r);
 });

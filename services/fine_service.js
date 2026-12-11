@@ -3,6 +3,8 @@ const Fine = require("../models/fine_model");
 const FineTransaction = require("../models/fineTransaction_model");
 const { withTransaction } = require("./transaction_service");
 const { getIO } = require("../sockets/socketServer");
+const Student = require("../models/student_model");
+const User = require("../models/user_model");
 
 function httpError(msg, status) {
   const e = new Error(msg);
@@ -217,7 +219,7 @@ const getMyFines = async (userId, query = {}) => {
   if (paid !== undefined) filter.paid = paid === "true";
   if (fine_type) filter.fine_type = fine_type;
 
-  return await Fine.find(filter)
+  const fines = await Fine.find(filter)
     .populate({
       path: "circulation_id",
       populate: {
@@ -225,7 +227,41 @@ const getMyFines = async (userId, query = {}) => {
         populate: { path: "book_id", select: "title" },
       },
     })
-    .sort({ created_at: -1 });
+    .sort({ created_at: -1 })
+    .lean();
+
+  const paidAgg = await FineTransaction.aggregate([
+    { $match: { fine_id: { $in: fines.map((f) => f._id) } } },
+    { $group: { _id: "$fine_id", total: { $sum: "$amount_collected" } } },
+  ]);
+  const paidMap = Object.fromEntries(
+    paidAgg.map((p) => [p._id.toString(), p.total]),
+  );
+
+  return fines.map((f) => {
+    const totalPaid = paidMap[f._id.toString()] || 0;
+    return {
+      ...f,
+      paid_amount: totalPaid,
+      remaining_amount: f.paid ? 0 : Math.max(0, f.amount - totalPaid),
+    };
+  });
+};
+
+const getOutstandingBalance = async (userId) => {
+  const unpaid = await Fine.find({ user_id: userId, paid: false })
+    .select("_id amount")
+    .lean();
+  if (!unpaid.length) return 0;
+  const agg = await FineTransaction.aggregate([
+    { $match: { fine_id: { $in: unpaid.map((f) => f._id) } } },
+    { $group: { _id: "$fine_id", total: { $sum: "$amount_collected" } } },
+  ]);
+  const paid = Object.fromEntries(agg.map((a) => [a._id.toString(), a.total]));
+  return unpaid.reduce(
+    (s, f) => s + Math.max(0, f.amount - (paid[f._id.toString()] || 0)),
+    0,
+  );
 };
 
 module.exports = {
@@ -236,4 +272,5 @@ module.exports = {
   getTransactionsByFine,
   getPaidTotal,
   getMyFines,
+  getOutstandingBalance,
 };

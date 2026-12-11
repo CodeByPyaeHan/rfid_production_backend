@@ -2,6 +2,9 @@ const { getIO } = require("../sockets/socketServer");
 const Notification = require("../models/notification_model");
 const NotificationTemplate = require("../models/notificationTemplate_model");
 const User = require("../models/user_model");
+const { sendSms } = require("../utils/smspoh");
+
+const SMS_TYPES = new Set(["RESERVATION_READY", "DUE_SOON"]);
 
 function httpError(msg, status) {
   const e = new Error(msg);
@@ -17,8 +20,8 @@ function render(str, vars) {
 
 const DEFAULTS = {
   RESERVATION_READY: {
-    title: "Ready for Pickup: {{book_title}}",
-    body: "Hello {{student_name}}, your reserved book '{{book_title}}' is now ready at the library counter. Please collect it before {{hold_expires_at}}.",
+    title: "စာအုပ်ထုတ်ယူရန် အသင့်ဖြစ်ပါပြီ - {{book_title}}",
+    body: "မင်္ဂလာပါ {{student_name}}၊\nသင် ကြိုတင်စာရင်းသွင်းထားသော '{{book_title}}' စာအုပ်ကို စာကြည့်တိုက်ကောင်တာတွင် ထုတ်ယူနိုင်ပြီဖြစ်ပါသည်။\n\n{{hold_expires_at}} မတိုင်မီ လာရောက်ထုတ်ယူပေးပါရန် အသိပေးအပ်ပါသည်။",
   },
   RESERVATION_EXPIRED: {
     title: "Reservation Expired: {{book_title}}",
@@ -29,8 +32,8 @@ const DEFAULTS = {
     body: "Hi {{student_name}}, your reservation for '{{book_title}}' has been cancelled.",
   },
   DUE_SOON: {
-    title: "Reminder: Book Due Soon",
-    body: "Hi {{student_name}}, '{{book_title}}' is due on {{due_date}}. Please return or renew it to avoid overdue fines.",
+    title: "စာအုပ်ပြန်အပ်ရန် သတိပေးချက် - {{book_title}}",
+    body: "မင်္ဂလာပါ {{student_name}}၊\nသင် ငှားရမ်းထားသော '{{book_title}}' စာအုပ်သည် {{due_date}} တွင် ပြန်အပ်ရမည့်ရက် ပြည့်တော့မည်ဖြစ်ပါသည်။\n\nရက်လွန်ဒဏ်ကြေး မကျသင့်စေရန် သတ်မှတ်ရက်အမီ ပြန်လည်အပ်နှံရန် (သို့မဟုတ်) သက်တမ်းတိုးရန် အသိပေးအပ်ပါသည်။",
   },
   OVERDUE: {
     title: "OVERDUE: {{book_title}}",
@@ -49,11 +52,22 @@ const send = async (
   session = null,
   registerAfterCommit = null,
 ) => {
-  let userQuery = User.findById(userId).select("role");
+  let userQuery = User.findById(userId).select("role phone name");
   if (session) userQuery = userQuery.session(session);
   const targetUser = await userQuery;
   if (!targetUser || targetUser.role === "GUEST") return null;
-  const { reference_type = "NONE", reference_id = null, vars = {} } = opts;
+
+  const {
+    reference_type = "NONE",
+    reference_id = null,
+    vars = {},
+    smsMessage = null,
+  } = opts;
+
+  const mergedVars = {
+    student_name: targetUser.name || "",
+    ...vars,
+  };
 
   const template = await NotificationTemplate.findOne({
     type,
@@ -68,22 +82,29 @@ const send = async (
     type,
     reference_type,
     reference_id,
-    title: render(titleSrc, vars),
-    message: render(bodySrc, vars),
+    title: render(titleSrc, mergedVars),
+    message: render(bodySrc, mergedVars),
   });
   if (session) await doc.save({ session });
   else await doc.save();
 
-  const emitFn = () => {
+  const afterCommitFn = () => {
     try {
       getIO().to(`user:${userId}`).emit("notification:new", doc.toObject());
     } catch (err) {
       console.error("Socket emit failed:", err.message);
     }
+
+    if (SMS_TYPES.has(type) && targetUser.phone) {
+      const text = smsMessage || `${doc.message}`;
+      sendSms(targetUser.phone, text, type.toLowerCase()).catch((err) => {
+        console.error(`SMS send failed (${type}):`, err.message);
+      });
+    }
   };
 
-  if (registerAfterCommit) registerAfterCommit(emitFn);
-  else emitFn();
+  if (registerAfterCommit) registerAfterCommit(afterCommitFn);
+  else afterCommitFn();
 
   return doc;
 };

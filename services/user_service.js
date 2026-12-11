@@ -317,17 +317,6 @@ function isStudentLike(role) {
   return role === "STUDENT";
 }
 
-const forceResetPassword = async (id) => {
-  const user = await model.findById(id).select("+password");
-  if (!user || user.is_deleted) throw httpError("User not found.", 404);
-  const { ENCODER } = require(`../${process.env.FACADE_PATH}`);
-
-  user.password = ENCODER.encode(DEFAULT_RESET_PASSWORD);
-
-  await user.save();
-  return { username: user.username };
-};
-
 const STUDENT_POPULATE = {
   path: "student",
   populate: [
@@ -361,7 +350,6 @@ module.exports = {
   generateUsername,
   generateUniqueUsername,
   isStudentLike,
-  forceResetPassword,
   STUDENT_POPULATE,
   STAFF_POPULATE,
 };

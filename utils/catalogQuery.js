@@ -9,12 +9,10 @@ const buildSearchFilter = (search, searchBy) => {
     call_number: "class_number",
     keyword: "keywords",
   };
-
   const field = fieldMap[searchBy];
   if (field) {
     return { [field]: { $regex: safeSearch, $options: "i" } };
   }
-
   return {
     $or: [
       { title: { $regex: safeSearch, $options: "i" } },

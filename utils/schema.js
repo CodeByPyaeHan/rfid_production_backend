@@ -412,9 +412,6 @@ const userSchema = {
     role: joi.string().valid("ADMIN", "LIBRARIAN").uppercase(),
     status: joi.string().valid(...STATUS_ENUM),
   }),
-  resetPassword: joi.object({
-    newPassword: joi.string().min(8).max(20).required(),
-  }),
 };
 
 const userImportRowSchema = joi.object({

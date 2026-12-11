@@ -16,6 +16,7 @@ const { buildTransactionEntry } = require("../utils/transactionFormatter");
 const externalVerifyService = require("./externalVerify_service");
 const externalNotifyService = require("./externalNotify_service");
 const { parseUserCardPayload } = require("../utils/rfidPayload");
+const fineService = require("./fine_service");
 
 function httpError(msg, status) {
   const e = new Error(msg);
@@ -76,11 +77,7 @@ const getStudentPreview = async (userId) => {
     status: "BORROWED",
   });
 
-  const unpaidAgg = await Fine.aggregate([
-    { $match: { user_id: new mongoose.Types.ObjectId(userId), paid: false } },
-    { $group: { _id: null, total: { $sum: "$amount" } } },
-  ]);
-  const fineBalance = unpaidAgg[0]?.total || 0;
+  const fineBalance = await fineService.getOutstandingBalance(userId);
 
   let rule = null;
   let eligibility = "ELIGIBLE";
@@ -732,7 +729,7 @@ const getMyDashboard = async (userId) => {
   const now = new Date();
   const in3Days = new Date(now.getTime() + 3 * 86400000);
 
-  const [active, unpaidAgg, reservationCounts, totalBorrowed] =
+  const [active, fineBalance, reservationCounts, totalBorrowed] =
     await Promise.all([
       Circulation.find({ user_id: userId, status: "BORROWED" })
         .populate({
@@ -740,12 +737,7 @@ const getMyDashboard = async (userId) => {
           populate: { path: "book_id", select: "title author class_number" },
         })
         .sort({ due_date: 1 }),
-      Fine.aggregate([
-        {
-          $match: { user_id: new mongoose.Types.ObjectId(userId), paid: false },
-        },
-        { $group: { _id: null, total: { $sum: "$amount" } } },
-      ]),
+      fineService.getOutstandingBalance(userId),
       Reservation.aggregate([
         {
           $match: {
@@ -762,7 +754,6 @@ const getMyDashboard = async (userId) => {
     (c) => c.due_date <= in3Days && c.due_date >= now,
   ).length;
   const overdue = active.filter((c) => c.due_date < now).length;
-  const fineBalance = unpaidAgg[0]?.total || 0;
   const rMap = Object.fromEntries(
     reservationCounts.map((r) => [r._id, r.count]),
   );
@@ -839,9 +830,7 @@ const renew = async (circulationId, requestingUser) => {
     const isOwner =
       circulation.user_id.toString() ===
       (requestingUser.id || requestingUser._id).toString();
-    const isStaff = ["STAFF", "LIBRARIAN", "ADMIN"].includes(
-      requestingUser.role,
-    );
+    const isStaff = ["LIBRARIAN", "ADMIN"].includes(requestingUser.role);
     if (!isOwner && !isStaff)
       throw httpError("Not authorized to renew this loan.", 403);
 

@@ -13,6 +13,11 @@ const {
   closeRfidLoginSession,
   unlockAccount,
 } = require("../controllers/auth_controller");
+const {
+  requestPasswordReset,
+  verifyResetOtp,
+  resetPassword,
+} = require("../controllers/forgot_password_controller");
 const { authenticate } = require("../middleware/authenticate");
 const { authSchema } = require("../utils/schema");
 const { validateToken, validateManager, validateBody } = require(
@@ -30,6 +35,7 @@ router.post(
   validateBody(authSchema.rfidLogin),
   rfidLoginHandler,
 );
+
 router.post(
   "/set-initial-password",
   authenticate,
@@ -53,5 +59,9 @@ router.patch(
 
 router.get("/rfid-session", generateRfidLoginSession);
 router.post("/rfid-session/close", closeRfidLoginSession);
+
+router.post("/forgot-password", requestPasswordReset);
+router.post("/verify-reset-otp", verifyResetOtp);
+router.post("/reset-password", resetPassword);
 
 module.exports = router;

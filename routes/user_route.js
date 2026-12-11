@@ -112,12 +112,6 @@ router.patch(
 );
 
 router.get("/:id", validateToken, validateManager(), userController.getUser);
-router.post(
-  "/:id/reset-password",
-  validateToken,
-  validateManager(),
-  userController.forceResetPassword,
-);
 
 router.post(
   "/bulk-card-data",

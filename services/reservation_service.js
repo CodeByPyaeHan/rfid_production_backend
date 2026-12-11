@@ -282,7 +282,7 @@ const cancel = async (reservationId, actingUser) => {
     const isOwner =
       reservation.user_id.toString() ===
       (actingUser.id || actingUser._id).toString();
-    const isStaff = ["STAFF", "LIBRARIAN", "ADMIN"].includes(actingUser.role);
+    const isStaff = ["LIBRARIAN", "ADMIN"].includes(actingUser.role);
     if (!isOwner && !isStaff)
       throw httpError("Not authorized to cancel this reservation.", 403);
 
@@ -315,12 +315,12 @@ const cancel = async (reservationId, actingUser) => {
     );
 
     if (wasReady && heldCopyId)
-      await claimCopyForNextReservation(bookId, heldCopyId, session);
-
-    getIO()
-      .to("role:LIBRARIAN")
-      .to("role:ADMIN")
-      .emit("reservation:pending-count-updated", await getPendingCount());
+      await claimCopyForNextReservation(
+        bookId,
+        heldCopyId,
+        session,
+        registerAfterCommit,
+      );
 
     emitQueueUpdate(registerAfterCommit);
     emitMyUpdate(reservation.user_id, registerAfterCommit);

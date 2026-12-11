@@ -9,7 +9,7 @@ const { fineTransactionSchema } = require("../utils/schema");
 router.get(
   "/",
   validateToken,
-  validateRole("STAFF", "LIBRARIAN", "ADMIN"),
+  validateRole("LIBRARIAN", "ADMIN"),
   controller.getAll,
 );
 
@@ -18,13 +18,13 @@ router.get("/my", validateToken, controller.getMyFines);
 router.get(
   "/:id",
   validateToken,
-  validateRole("STAFF", "LIBRARIAN", "ADMIN"),
+  validateRole("LIBRARIAN", "ADMIN"),
   controller.getById,
 );
 router.post(
   "/:id/pay",
   validateToken,
-  validateRole("STAFF", "LIBRARIAN", "ADMIN"),
+  validateRole("LIBRARIAN", "ADMIN"),
   validateBody(fineTransactionSchema.pay),
   controller.pay,
 );
@@ -32,7 +32,7 @@ router.post("/:id/waive", validateToken, validateManager(), controller.waive);
 router.get(
   "/:id/transactions",
   validateToken,
-  validateRole("STAFF", "LIBRARIAN", "ADMIN"),
+  validateRole("LIBRARIAN", "ADMIN"),
   controller.getTransactions,
 );
 

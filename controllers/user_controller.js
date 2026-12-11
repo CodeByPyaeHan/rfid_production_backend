@@ -579,20 +579,6 @@ const searchForResolve = asyncHandler(async (req, res) => {
   );
 });
 
-const forceResetPassword = asyncHandler(async (req, res) => {
-  const result = await userService.forceResetPassword(req.params.id);
-  await logAudit(req, {
-    action: "USER_PASSWORD_FORCE_RESET",
-    resource: `user:${req.params.id}`,
-    severity: "WARNING",
-  });
-  Msg(
-    res,
-    `Password reset to default for "${result.username}". Advise the user to change it after logging in.`,
-    result,
-  );
-});
-
 const uploadProfilePicture = asyncHandler(async (req, res) => {
   if (!req.file) throw httpError("No image file provided.", 400);
   const user = await userService.getById(req.params.id);
@@ -626,6 +612,5 @@ module.exports = {
   getAll,
   importUsers,
   searchForResolve,
-  forceResetPassword,
   uploadProfilePicture,
 };
