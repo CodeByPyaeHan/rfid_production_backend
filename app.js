@@ -5,6 +5,8 @@ const cors = require("cors");
 const path = require("path");
 const mongoose = require("mongoose");
 const http = require("http");
+const rateLimit = require("express-rate-limit");
+
 const catalogRoutes = require("./routes/catalog_route");
 const shelfRoutes = require("./routes/shelf_route");
 const userRoute = require("./routes/user_route");
@@ -35,7 +37,9 @@ const allowedOrigins = process.env.CORS_ORIGINS
   : ["http://localhost:5173"];
 
 const app = express();
-app.set("trust proxy", true);
+
+app.set("trust proxy", 1);
+
 app.use(cookieParser());
 
 app.use(
@@ -47,6 +51,19 @@ app.use(
   }),
 );
 app.use(express.json());
+
+const generalApiLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 300,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: {
+    success: false,
+    message: "Too many requests, please try again later.",
+  },
+});
+app.use("/api", generalApiLimiter);
+
 app.use("/api/auth/", authRoute);
 app.use("/api/catalog", catalogRoutes);
 app.use("/api/catalog", require("./routes/catalogExchange_route"));
@@ -144,4 +161,5 @@ mongoose
   .catch((err) => {
     console.error("Failed to connect to MongoDB:", err);
   });
+
 module.exports = app;

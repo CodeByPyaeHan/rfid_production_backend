@@ -498,7 +498,8 @@ async function handleGateScan(uid, deviceId) {
       scan_time: { $gte: today },
     }).sort({ scan_time: -1 });
 
-    const autoLogType = lastLog && lastLog.log_type === "IN" ? "OUT" : "IN";
+    const autoLogType =
+      lastLog && lastLog.log_type === "ENTRY" ? "EXIT" : "ENTRY";
 
     await inOutLogService.add({
       identifier: username,

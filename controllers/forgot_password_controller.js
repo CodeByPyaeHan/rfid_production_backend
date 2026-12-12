@@ -143,7 +143,62 @@ const verifyResetOtp = async (req, res) => {
   }
 };
 
+const resetPassword = async (req, res) => {
+  try {
+    const { reset_token, new_password } = req.body;
+
+    if (
+      !reset_token ||
+      typeof new_password !== "string" ||
+      new_password.length < 6
+    ) {
+      return res.status(400).json({
+        message: "Password အသစ်သည် အနည်းဆုံး စာလုံး ၆ လုံး ရှိရပါမည်",
+      });
+    }
+
+    const record = await PasswordReset.findOne({
+      reset_token_hash: sha256(String(reset_token)),
+      expires_at: { $gt: new Date() },
+    });
+
+    if (!record) {
+      return res.status(400).json({
+        message: "သက်တမ်းကုန်သွားပါပြီ၊ အစမှ ပြန်လုပ်ဆောင်ပါ",
+      });
+    }
+
+    const user = await User.findOne({
+      _id: record.user_id,
+      is_deleted: { $ne: true },
+    });
+
+    if (!user) {
+      return res.status(404).json({ message: "အသုံးပြုသူ မတွေ့ပါ" });
+    }
+
+    user.password = await bcrypt.hash(new_password, 10);
+    user.failed_login_attempts = 0;
+    user.lock_until = null;
+    await user.save();
+    await require("../services/mobile_auth_service").revokeOtherSessions(
+      user._id,
+    );
+    await PasswordReset.deleteOne({ _id: record._id });
+
+    return res.json({
+      message: "Password အသစ် ပြောင်းလဲပြီးပါပြီ၊ ပြန်လည် Login ဝင်နိုင်ပါပြီ",
+    });
+  } catch (err) {
+    console.error("RESET_PASSWORD_ERROR:", err);
+    return res
+      .status(500)
+      .json({ message: "Password ပြောင်းလဲရာတွင် အမှားအယွင်းဖြစ်နေပါသည်" });
+  }
+};
+
 module.exports = {
   requestPasswordReset,
   verifyResetOtp,
+  resetPassword,
 };

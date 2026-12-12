@@ -7,7 +7,7 @@ const { validateToken, validateManager, validateBody } = require(
 const { libraryRuleSchema } = require("../utils/schema");
 
 router.get("/public", controller.getPublic);
-router.get("/", validateToken, validateManager(), controller.getAll);
+router.get("/", validateToken, controller.getAll);
 router.post(
   "/",
   validateToken,

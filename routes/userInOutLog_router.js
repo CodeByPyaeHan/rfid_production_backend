@@ -53,7 +53,7 @@ router.post(
 router.delete(
   "/:id",
   validateToken,
-  validateRole("ADMIN"),
+  validateRole("LIBRARIAN"),
   userInOutController.drop,
 );
 
