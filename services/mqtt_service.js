@@ -506,7 +506,6 @@ async function handleGateScan(uid, deviceId) {
       log_type: autoLogType,
     });
 
-    // DB ထဲ log သွင်းပြီးမှ ESP32 ဆီ success feedback ပို့မယ်
     sendMqttFeedback(deviceId, "success", "gate_scan");
     console.log(
       `[MQTT] Gate scan logged for ${username} (Auto-detected: ${autoLogType})`,

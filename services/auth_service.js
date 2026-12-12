@@ -198,7 +198,7 @@ const changePasswordService = async (
     throw err;
   }
 
-  const isMatch = ENCODER.compare(currentPassword, user.password);
+  const isMatch = await ENCODER.compare(currentPassword, user.password);
 
   if (!isMatch) {
     const err = new Error("Current password is incorrect.");
