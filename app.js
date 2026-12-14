@@ -38,7 +38,7 @@ const allowedOrigins = process.env.CORS_ORIGINS
 
 const app = express();
 
-app.set("trust proxy", 1);
+app.set("trust proxy", 2);
 
 app.use(cookieParser());
 
@@ -54,14 +54,27 @@ app.use(express.json());
 
 const generalApiLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
-  max: 300,
+  max: 1500,
   standardHeaders: true,
   legacyHeaders: false,
+  skip: (req) =>
+    Boolean(req.headers["x-kiosk-key"]) ||
+    req.path.startsWith("/rfid") ||
+    req.path.startsWith("/device") ||
+    req.path.startsWith("/scanlogs") ||
+    req.path.startsWith("/inoutlogs"),
+  handler: (req, res, next, options) => {
+    console.warn(
+      `[RATE LIMIT] ip=${req.ip} xff=${req.headers["x-forwarded-for"]} url=${req.originalUrl}`,
+    );
+    res.status(options.statusCode).json(options.message);
+  },
   message: {
     success: false,
     message: "Too many requests, please try again later.",
   },
 });
+
 app.use("/api", generalApiLimiter);
 
 app.use("/api/auth/", authRoute);
