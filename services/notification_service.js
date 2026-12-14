@@ -3,6 +3,7 @@ const Notification = require("../models/notification_model");
 const NotificationTemplate = require("../models/notificationTemplate_model");
 const User = require("../models/user_model");
 const { sendSms } = require("../utils/smspoh");
+const pushService = require("./push_service");
 
 const SMS_TYPES = new Set(["RESERVATION_READY", "DUE_SOON"]);
 
@@ -101,6 +102,10 @@ const send = async (
         console.error(`SMS send failed (${type}):`, err.message);
       });
     }
+
+    pushService.sendToUser(userId, doc.toObject()).catch((err) => {
+      console.error("Push failed:", err.message);
+    });
   };
 
   if (registerAfterCommit) registerAfterCommit(afterCommitFn);

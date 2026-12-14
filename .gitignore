@@ -1,0 +1,11 @@
+# Environment variables
+.env
+.env.*
+
+# Firebase service account keys
+*service-account*.json
+firebase-sa.json
+
+node_modules/
+config/service.json
+uploads/
