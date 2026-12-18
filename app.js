@@ -134,6 +134,7 @@ app.use("/api/external", require("./routes/external_route"));
 app.use("/api/federated-search", require("./routes/federatedSearch_route"));
 app.use("/api/receipts", require("./routes/receipt_route"));
 app.use("/api/push-devices", require("./routes/push_device_routes"));
+app.use("/api/welcome", require("./routes/welcome_bridge_routes"));
 
 app.use((err, req, res, next) => {
   if (err.code === 11000) {
