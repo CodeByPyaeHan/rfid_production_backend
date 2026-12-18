@@ -21,14 +21,15 @@ const financeRoute = require("./routes/finance_route");
 const borrowRuleRoute = require("./routes/borrowRule_route");
 const fineRuleRoute = require("./routes/fineRule_route");
 const circulationRoute = require("./routes/circulation_route");
+const appRoutes = require("./routes/app_routes");
 
-// Jobs & Socket Imports
 const { startReservationExpiryJob } = require("./jobs/reservationExpiry_job");
 const { startDueSoonReminderJob } = require("./jobs/dueSoonReminder_job");
 const { startOverdueReminderJob } = require("./jobs/overdueReminder_job");
 const { initSocket } = require("./sockets/socketServer");
 const mqttService = require("./services/mqtt_service");
 const { formatDuplicateKeyMessage } = require("./utils/duplicateKeyError");
+const { mobileVersionGuard } = require("./middleware/mobile_version_guard");
 
 const allowedOrigins = process.env.CORS_ORIGINS
   ? process.env.CORS_ORIGINS.split(",")
@@ -77,6 +78,9 @@ const generalApiLimiter = rateLimit({
 
 app.use("/api", generalApiLimiter);
 
+app.use("/api/app", appRoutes);
+app.use("/api", mobileVersionGuard);
+
 app.use("/api/auth/", authRoute);
 app.use("/api/catalog", catalogRoutes);
 app.use("/api/catalog", require("./routes/catalogExchange_route"));
@@ -89,15 +93,12 @@ app.use("/api/device/", deviceRoute);
 app.use("/api/scanlogs/", scanLogRoute);
 app.use("/api/bookmarks", require("./routes/bookmark_route"));
 
-// finance
 app.use("/api/budgets", budgetRoute);
 app.use("/api/finance/", financeRoute);
 
-// rule
 app.use("/api/borrow-rules", borrowRuleRoute);
 app.use("/api/fine-rules", fineRuleRoute);
 
-// circulation +fine +file transaction
 app.use("/api/circulation", circulationRoute);
 app.use("/api/fines", require("./routes/fine_route"));
 app.use("/api/fine-transactions", require("./routes/fineTransaction_route"));

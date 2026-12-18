@@ -60,6 +60,15 @@ UserSchema.index(
     },
   },
 );
+UserSchema.index(
+  { phone: 1 },
+  {
+    unique: true,
+    partialFilterExpression: {
+      phone: { $exists: true, $type: "string" },
+    },
+  },
+);
 UserSchema.virtual("student", {
   ref: "students",
   localField: "_id",

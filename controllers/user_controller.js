@@ -15,7 +15,6 @@ const { userImportRowSchema } = require("../utils/schema");
 const { getIO } = require("../sockets/socketServer");
 const { removeUploadedFile } = require("../utils/safeUploadPath");
 
-//Models
 const Semester = require("../models/semester_model");
 const Department = require("../models/department_model");
 const Major = require("../models/major_model");
@@ -27,7 +26,31 @@ function httpError(msg, status) {
   return err;
 }
 
-// Admin and Librarian
+function normalizeMyanmarPhone(raw) {
+  if (raw === undefined) return undefined;
+  if (raw === null) return null;
+
+  const cleaned = String(raw)
+    .trim()
+    .replace(/[\s\-]/g, "");
+  if (!cleaned) return null;
+
+  let normalized = cleaned;
+  if (normalized.startsWith("+959")) {
+    normalized = "09" + normalized.slice(4);
+  } else if (normalized.startsWith("959")) {
+    normalized = "09" + normalized.slice(3);
+  }
+
+  if (!/^09\d{7,9}$/.test(normalized)) {
+    throw httpError(
+      "Invalid Myanmar phone number (must start with 09 and be 9–11 digits).",
+      400,
+    );
+  }
+
+  return normalized;
+}
 
 function emitUserCountChanged() {
   try {
@@ -38,7 +61,6 @@ function emitUserCountChanged() {
 }
 
 const RFIDLogin = asyncHandler(async (req, res, next) => {
-  // select("+password") ထည့်မှ DB ထဲမှာ password ရှိ/မရှိ အတိအကျ စစ်လို့ရပါမယ်
   const User = await require("../models/user_model")
     .findOne({ username: req.body.username, is_deleted: false })
     .select("+password");
@@ -73,6 +95,10 @@ const createAuthUser = asyncHandler(async (req, res) => {
   const user = await userService.getByUsername(req.body.username);
   if (user) throw httpError("Username already exists.", 409);
 
+  if (req.body.phone !== undefined) {
+    req.body.phone = normalizeMyanmarPhone(req.body.phone);
+  }
+
   const rawPassword = req.body.password || DEFAULT_PASSWORD;
   req.body.password = ENCODER.encode(rawPassword);
 
@@ -89,7 +115,11 @@ const createAuthUser = asyncHandler(async (req, res) => {
 
 const editAuthUser = asyncHandler(async (req, res) => {
   const user = await userService.getById(req.params.id);
-  if (!user) throw httpError("Authorizer Not Found!", 404); // ★ status
+  if (!user) throw httpError("Authorizer Not Found!", 404);
+
+  if (req.body.phone !== undefined) {
+    req.body.phone = normalizeMyanmarPhone(req.body.phone);
+  }
 
   const newUser = await userService.modify(user._id, req.body);
   await logAudit(req, {
@@ -148,7 +178,6 @@ const forceDropAuthUser = asyncHandler(async (req, res) => {
   emitUserCountChanged();
 });
 
-// Student and Staff
 const getAll = asyncHandler(async (req, res, next) => {
   const result = await userService.getAll(req.query);
   Msg(res, "Users retrieved successfully.", result);
@@ -190,7 +219,10 @@ const createUser = asyncHandler(async (req, res) => {
       password: ENCODER.encode(DEFAULT_PASSWORD),
     };
     if (req.body.email) userData.email = req.body.email;
-    if (req.body.phone) userData.phone = req.body.phone;
+    if (req.body.phone !== undefined) {
+      const phone = normalizeMyanmarPhone(req.body.phone);
+      if (phone) userData.phone = phone;
+    }
     if (req.body.status) userData.status = req.body.status;
     if (req.body.nrc_number) userData.nrc_number = req.body.nrc_number;
     if (req.body.address) userData.address = req.body.address;
@@ -245,7 +277,9 @@ const editUser = asyncHandler(async (req, res) => {
     const userData = {};
     if (req.body.name !== undefined) userData.name = req.body.name;
     if (req.body.email !== undefined) userData.email = req.body.email;
-    if (req.body.phone !== undefined) userData.phone = req.body.phone;
+    if (req.body.phone !== undefined) {
+      userData.phone = normalizeMyanmarPhone(req.body.phone);
+    }
     if (req.body.status !== undefined) userData.status = req.body.status;
     if (req.body.nrc_number !== undefined)
       userData.nrc_number = req.body.nrc_number;
@@ -331,7 +365,7 @@ const getUser = asyncHandler(async (req, res) => {
 
 const deleteUser = asyncHandler(async (req, res) => {
   const user = await userService.getById(req.params.id);
-  if (!user) throw httpError("User not found.", 404); // ★ status
+  if (!user) throw httpError("User not found.", 404);
 
   await userService.softDelete(user._id);
   await logAudit(req, {
@@ -345,8 +379,8 @@ const deleteUser = asyncHandler(async (req, res) => {
 
 const restoreUser = asyncHandler(async (req, res) => {
   const user = await userService.getById(req.params.id);
-  if (!user) throw httpError("User not found.", 404); // ★ status
-  if (!user.is_deleted) throw httpError("User is already active.", 400); // ★ status
+  if (!user) throw httpError("User not found.", 404);
+  if (!user.is_deleted) throw httpError("User is already active.", 400);
 
   await userService.restore(user._id);
   await logAudit(req, {
@@ -361,7 +395,7 @@ const restoreUser = asyncHandler(async (req, res) => {
 const forceDeleteUser = asyncHandler(async (req, res) => {
   await withTransaction(async (session) => {
     const user = await userService.getById(req.params.id);
-    if (!user) throw httpError("User not found.", 404); // ★ status
+    if (!user) throw httpError("User not found.", 404);
 
     if (user.role === "STUDENT")
       await studentService.deleteByUserId(user._id, session);
@@ -495,7 +529,10 @@ const importUsers = asyncHandler(async (req, res) => {
           password: hashedDefaultPassword,
         };
         if (payload.email) userData.email = payload.email;
-        if (payload.phone) userData.phone = payload.phone;
+        if (payload.phone) {
+          const normalizedPhone = normalizeMyanmarPhone(payload.phone);
+          if (normalizedPhone) userData.phone = normalizedPhone;
+        }
         if (payload.nrc_number) userData.nrc_number = payload.nrc_number;
         if (payload.address) userData.address = payload.address;
 
