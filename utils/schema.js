@@ -655,6 +655,7 @@ const notificationTemplateSchema = {
     title_template: joi.string().trim().min(1).max(300).required(),
     body_template: joi.string().trim().min(1).max(1000).required(),
     is_active: joi.boolean().default(true),
+    send_sms: joi.boolean().optional(),
   }),
 };
 

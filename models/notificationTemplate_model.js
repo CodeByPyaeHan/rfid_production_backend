@@ -1,5 +1,7 @@
 const mongoose = require("mongoose");
 
+const DEFAULT_SMS_TYPES = new Set(["RESERVATION_READY", "DUE_SOON"]);
+
 const NotificationTemplateSchema = new mongoose.Schema(
   {
     type: {
@@ -21,6 +23,12 @@ const NotificationTemplateSchema = new mongoose.Schema(
     body_template: { type: String, required: true },
     available_variables: [{ type: String }],
     is_active: { type: Boolean, default: true },
+    send_sms: {
+      type: Boolean,
+      default: function () {
+        return DEFAULT_SMS_TYPES.has(this.type);
+      },
+    },
   },
   { timestamps: { createdAt: "created_at", updatedAt: "updated_at" } },
 );

@@ -5,7 +5,7 @@ const User = require("../models/user_model");
 const { sendSms } = require("../utils/smspoh");
 const pushService = require("./push_service");
 
-const SMS_TYPES = new Set(["RESERVATION_READY", "DUE_SOON"]);
+const DEFAULT_SMS_TYPES = new Set(["RESERVATION_READY", "DUE_SOON"]);
 
 function httpError(msg, status) {
   const e = new Error(msg);
@@ -44,6 +44,10 @@ const DEFAULTS = {
     title: "New Fine Issued: {{amount}} MMK",
     body: "A fine of {{amount}} MMK has been added to your account for '{{reason}}'. Please settle your dues at the main counter.",
   },
+  GENERAL: {
+    title: "{{title}}",
+    body: "{{message}}",
+  },
 };
 
 const send = async (
@@ -70,10 +74,18 @@ const send = async (
     ...vars,
   };
 
-  const template = await NotificationTemplate.findOne({
-    type,
-    is_active: true,
-  });
+  const template = await NotificationTemplate.findOne({ type });
+
+  // Admin က Template ကို Inactive ပိတ်ထားရင် Notification ရော SMS ပါ မပို့ပါ
+  if (template && template.is_active === false) {
+    return null;
+  }
+
+  const shouldSendSms =
+    template && typeof template.send_sms === "boolean"
+      ? template.send_sms
+      : DEFAULT_SMS_TYPES.has(type);
+
   const fallback = DEFAULTS[type];
   const titleSrc = template?.title_template || fallback?.title || type;
   const bodySrc = template?.body_template || fallback?.body || "";
@@ -96,7 +108,7 @@ const send = async (
       console.error("Socket emit failed:", err.message);
     }
 
-    if (SMS_TYPES.has(type) && targetUser.phone) {
+    if (shouldSendSms && targetUser.phone) {
       const text = smsMessage || `${doc.message}`;
       sendSms(targetUser.phone, text, type.toLowerCase()).catch((err) => {
         console.error(`SMS send failed (${type}):`, err.message);

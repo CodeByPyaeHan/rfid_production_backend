@@ -129,7 +129,9 @@ const transferUsersToWelcome = asyncHandler(async (req, res) => {
       const transferredRaw =
         syncRes.transferred != null
           ? Number(syncRes.transferred)
-          : chunkInserted + chunkUpdated;
+          : syncRes.total != null
+            ? Number(syncRes.total)
+            : chunk.length;
       const chunkTransferred = Number.isFinite(transferredRaw)
         ? transferredRaw
         : chunk.length;
@@ -272,8 +274,7 @@ const verifyGuestOtp = asyncHandler(async (req, res) => {
     await WelcomeGuestOtp.deleteOne({ _id: record._id });
     return res.status(429).json({
       success: false,
-      message:
-        "OTP မှားယွင်းမှု အကြိမ်ရေ များသွားပါပြီ၊ ကုဒ်အသစ် ပြန်တောင်းပါ",
+      message: "OTP မှားယွင်းမှု အကြိမ်ရေ များသွားပါပြီ၊ ကုဒ်အသစ် ပြန်တောင်းပါ",
     });
   }
 

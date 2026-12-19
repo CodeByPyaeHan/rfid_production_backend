@@ -5,8 +5,6 @@ const cors = require("cors");
 const path = require("path");
 const mongoose = require("mongoose");
 const http = require("http");
-const rateLimit = require("express-rate-limit");
-
 const catalogRoutes = require("./routes/catalog_route");
 const shelfRoutes = require("./routes/shelf_route");
 const userRoute = require("./routes/user_route");
@@ -52,31 +50,6 @@ app.use(
   }),
 );
 app.use(express.json());
-
-const generalApiLimiter = rateLimit({
-  windowMs: 15 * 60 * 1000,
-  max: 1500,
-  standardHeaders: true,
-  legacyHeaders: false,
-  skip: (req) =>
-    Boolean(req.headers["x-kiosk-key"]) ||
-    req.path.startsWith("/rfid") ||
-    req.path.startsWith("/device") ||
-    req.path.startsWith("/scanlogs") ||
-    req.path.startsWith("/inoutlogs"),
-  handler: (req, res, next, options) => {
-    console.warn(
-      `[RATE LIMIT] ip=${req.ip} xff=${req.headers["x-forwarded-for"]} url=${req.originalUrl}`,
-    );
-    res.status(options.statusCode).json(options.message);
-  },
-  message: {
-    success: false,
-    message: "Too many requests, please try again later.",
-  },
-});
-
-app.use("/api", generalApiLimiter);
 
 app.use("/api/app", appRoutes);
 app.use("/api", mobileVersionGuard);
