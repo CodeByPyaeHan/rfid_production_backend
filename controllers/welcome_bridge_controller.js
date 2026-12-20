@@ -1,5 +1,6 @@
 const axios = require("axios");
 const crypto = require("crypto");
+const jwt = require("jsonwebtoken");
 const asyncHandler = require("express-async-handler");
 const User = require("../models/user_model");
 const WelcomeGuestOtp = require("../models/WelcomeGuestOtp");
@@ -228,7 +229,7 @@ const requestGuestOtp = asyncHandler(async (req, res) => {
   }
 
   const otp = String(crypto.randomInt(100000, 999999));
-  const message = `Welcome Portal ဝင်ရောက်ရန် သင်၏ OTP ကုဒ်မှာ ${otp} ဖြစ်ပါသည်။ ဤကုဒ်သည် ၅ မိနစ်သာ အကျုံးဝင်ပါသည်။`;
+  const message = `Fresher Welcome Event ဝင်ရောက်ရန် သင်၏ OTP ကုဒ်မှာ ${otp} ဖြစ်ပါသည်။ ဤကုဒ်သည် ၅ မိနစ်သာ အကျုံးဝင်ပါသည်။`;
 
   await sendSms(phone, message, "welcome_otp");
 
@@ -296,9 +297,67 @@ const verifyGuestOtp = asyncHandler(async (req, res) => {
   return Msg(res, "Guest OTP verified.", { phone, proofToken });
 });
 
+const sendInternalWelcomeOtp = asyncHandler(async (req, res) => {
+  const secret = process.env.WELCOME_BRIDGE_SECRET;
+  const token = String(
+    req.headers["x-bridge-token"] || req.headers["X-Bridge-Token"] || "",
+  ).trim();
+
+  if (!secret || !token) {
+    return res.status(401).json({
+      success: false,
+      message: "Unauthorized bridge token",
+    });
+  }
+
+  let payload;
+  try {
+    payload = jwt.verify(token, secret);
+  } catch (err) {
+    return res.status(401).json({
+      success: false,
+      message: "Invalid or expired bridge token",
+    });
+  }
+
+  if (payload?.type !== "welcome_sms_otp") {
+    return res.status(401).json({
+      success: false,
+      message: "Invalid bridge token type",
+    });
+  }
+
+  const phone = normalizeMyanmarPhone(req.body?.phone);
+  const code = String(req.body?.code || "").trim();
+  if (!phone || !/^\d{6}$/.test(code)) {
+    return res.status(400).json({
+      success: false,
+      message: "Valid Myanmar phone and 6-digit code are required",
+    });
+  }
+
+  const message = `UCSMGY Welcome ဝင်ရောက်ရန် OTP ကုဒ်မှာ ${code} ဖြစ်ပါသည်။ ဤကုဒ်သည် ၃ မိနစ်အတွင်းသာ အကျုံးဝင်ပါသည်။`;
+
+  try {
+    await sendSms(phone, message, "welcome_login");
+  } catch (err) {
+    console.error(
+      "WELCOME_INTERNAL_SMS_OTP_ERROR:",
+      err?.response?.data || err.message,
+    );
+    return res.status(502).json({
+      success: false,
+      message: "Failed to send OTP SMS",
+    });
+  }
+
+  return res.status(200).json({ con: true, message: "OTP sent." });
+});
+
 module.exports = {
   transferUsersToWelcome,
   issueUserSsoToken,
   requestGuestOtp,
   verifyGuestOtp,
+  sendInternalWelcomeOtp,
 };

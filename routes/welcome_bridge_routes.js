@@ -7,6 +7,7 @@ const {
   issueUserSsoToken,
   requestGuestOtp,
   verifyGuestOtp,
+  sendInternalWelcomeOtp,
 } = require("../controllers/welcome_bridge_controller");
 
 const otpLimiter = rateLimit({
@@ -29,6 +30,7 @@ router.post(
 );
 
 router.post("/sso-token", validateToken, issueUserSsoToken);
+router.post("/internal/send-otp", sendInternalWelcomeOtp);
 
 router.post("/guest/request-otp", otpLimiter, requestGuestOtp);
 router.post("/guest/verify-otp", otpLimiter, verifyGuestOtp);
