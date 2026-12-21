@@ -18,7 +18,7 @@ const { removeUploadedFile } = require("../utils/safeUploadPath");
 const Semester = require("../models/semester_model");
 const Department = require("../models/department_model");
 const Major = require("../models/major_model");
-const DEFAULT_PASSWORD = process.env.DEFAULT_RESET_PASSWORD || "123456";
+const { DEFAULT_PASSWORD } = require("../utils/defaultPassword");
 
 function httpError(msg, status) {
   const err = new Error(msg);
@@ -100,7 +100,10 @@ const createAuthUser = asyncHandler(async (req, res) => {
   }
 
   const rawPassword = req.body.password || DEFAULT_PASSWORD;
+  const mustChangePassword =
+    !req.body.password || rawPassword === DEFAULT_PASSWORD;
   req.body.password = ENCODER.encode(rawPassword);
+  req.body.must_change_password = mustChangePassword;
 
   const newUser = await userService.add(req.body);
   await logAudit(req, {
@@ -217,6 +220,7 @@ const createUser = asyncHandler(async (req, res) => {
       name: req.body.name,
       role: req.body.role,
       password: ENCODER.encode(DEFAULT_PASSWORD),
+      must_change_password: true,
     };
     if (req.body.email) userData.email = req.body.email;
     if (req.body.phone !== undefined) {
@@ -527,6 +531,7 @@ const importUsers = asyncHandler(async (req, res) => {
           name: payload.name,
           role,
           password: hashedDefaultPassword,
+          must_change_password: true,
         };
         if (payload.email) userData.email = payload.email;
         if (payload.phone) {

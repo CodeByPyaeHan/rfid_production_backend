@@ -43,7 +43,7 @@ const lookupStudents = async (search) => {
       { _id: { $in: rollUserIds } },
     ],
   })
-    .select("username name")
+    .select("username name status")
     .limit(10);
 
   const students = await Student.find({
@@ -57,6 +57,7 @@ const lookupStudents = async (search) => {
     _id: u._id,
     username: u.username,
     name: u.name,
+    status: u.status,
     roll_number: rollMap[u._id.toString()] ?? null,
   }));
 };
@@ -83,7 +84,7 @@ const getStudentPreview = async (userId) => {
   let eligibility = "ELIGIBLE";
   const reasons = [];
 
-  if (user.status !== "ACTIVE") {
+  if (!["ACTIVE", "INACTIVE"].includes(user.status)) {
     eligibility = "BLOCKED";
     reasons.push(`Account status: ${user.status}`);
   }
@@ -871,7 +872,7 @@ const checkUserEligibility = async (userId, session = null) => {
   if (session) query = query.session(session);
   const user = await query;
   if (!user) return { eligible: false, reason: "User not found." };
-  if (user.status !== "ACTIVE")
+  if (!["ACTIVE", "INACTIVE"].includes(user.status))
     return {
       eligible: false,
       reason: `Account is ${user.status.toLowerCase()}.`,

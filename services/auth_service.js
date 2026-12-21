@@ -6,6 +6,8 @@ const {
 } = require("../utils/token");
 const { ENCODER } = require(`../${process.env.FACADE_PATH}`);
 const { parseUserCardPayload } = require("../utils/rfidPayload");
+const { removeUploadedFile } = require("../utils/safeUploadPath");
+const { DEFAULT_PASSWORD } = require("../utils/defaultPassword");
 const MAX_LOGIN_ATTEMPTS = Number(process.env.MAX_LOGIN_ATTEMPTS) || 5;
 const LOCK_TIME_MS =
   (Number(process.env.LOGIN_LOCK_HOURS) || 24) * 60 * 60 * 1000;
@@ -17,7 +19,13 @@ const toSessionUser = (u) => ({
   role: u.role,
   status: u.status,
   profile_picture: u.profile_picture,
+  must_change_password: !!u.must_change_password,
 });
+
+async function usesDefaultPassword(user) {
+  if (!user?.password) return false;
+  return ENCODER.compare(DEFAULT_PASSWORD, user.password);
+}
 
 const verifyCredentials = async ({ username, password }) => {
   if (!username?.trim() || !password) {
@@ -118,6 +126,14 @@ const verifyCredentials = async ({ username, password }) => {
     );
   }
 
+  if (!user.must_change_password && password === DEFAULT_PASSWORD) {
+    user.must_change_password = true;
+    await User.updateOne(
+      { _id: user._id },
+      { $set: { must_change_password: true } },
+    );
+  }
+
   return user;
 };
 
@@ -150,13 +166,16 @@ const refreshTokenService = async (refreshToken) => {
   const user = await User.findOne({
     _id: payload.userId,
     is_deleted: false,
-  });
+  }).select("+password");
 
   if (!user || user.status !== "ACTIVE") {
     const err = new Error("User not found or inactive.");
     err.status = 401;
     throw err;
   }
+
+  const mustChange =
+    !!user.must_change_password || (await usesDefaultPassword(user));
 
   const accessToken = generateAccessToken(user);
 
@@ -170,6 +189,7 @@ const refreshTokenService = async (refreshToken) => {
       role: user.role,
       status: user.status,
       profile_picture: user.profile_picture,
+      must_change_password: mustChange,
     },
   };
 };
@@ -198,16 +218,52 @@ const changePasswordService = async (
     throw err;
   }
 
-  const isMatch = await ENCODER.compare(currentPassword, user.password);
+  const isForced =
+    !!user.must_change_password || (await usesDefaultPassword(user));
 
-  if (!isMatch) {
-    const err = new Error("Current password is incorrect.");
+  const hasCurrentPassword =
+    typeof currentPassword === "string" && currentPassword.trim().length > 0;
+
+  if (isForced) {
+    if (hasCurrentPassword) {
+      const isMatch = await ENCODER.compare(currentPassword, user.password);
+      if (!isMatch) {
+        const err = new Error("Current password is incorrect.");
+        err.status = 400;
+        throw err;
+      }
+    }
+  } else {
+    if (!hasCurrentPassword) {
+      const err = new Error("Current password is required.");
+      err.status = 400;
+      throw err;
+    }
+    const isMatch = await ENCODER.compare(currentPassword, user.password);
+    if (!isMatch) {
+      const err = new Error("Current password is incorrect.");
+      err.status = 400;
+      throw err;
+    }
+  }
+
+  if (newPassword === DEFAULT_PASSWORD) {
+    const err = new Error("New password cannot be the default password.");
+    err.status = 400;
+    throw err;
+  }
+
+  if (await ENCODER.compare(newPassword, user.password)) {
+    const err = new Error(
+      "New password must be different from your current password.",
+    );
     err.status = 400;
     throw err;
   }
 
   // Use ENCODER instead of bcrypt
   user.password = ENCODER.encode(newPassword);
+  user.must_change_password = false;
 
   await user.save();
 
@@ -278,6 +334,7 @@ const rfidLoginService = async (rawCardIdentifier) => {
         email: user.email,
         role: user.role,
         status: user.status,
+        must_change_password: !!user.must_change_password,
       },
     };
   }
@@ -302,7 +359,13 @@ const setInitialPasswordService = async (userId, newPassword) => {
     err.status = 400;
     throw err;
   }
+  if (newPassword === DEFAULT_PASSWORD) {
+    const err = new Error("New password cannot be the default password.");
+    err.status = 400;
+    throw err;
+  }
   user.password = ENCODER.encode(newPassword);
+  user.must_change_password = false;
   await user.save();
   return { success: true };
 };
@@ -338,6 +401,8 @@ const getMeService = async (userId) => {
 
   const result = user.toObject();
   result.has_password = !!result.password;
+  result.must_change_password =
+    !!user.must_change_password || (await usesDefaultPassword(user));
   delete result.password;
   return result;
 };
@@ -358,10 +423,42 @@ const unlockAccountService = async (userId) => {
   return toSessionUser(user);
 };
 
+const uploadMyProfilePictureService = async (userId, file) => {
+  const newUrl = `/uploads/profiles/${file.filename}`;
+
+  const user = await User.findOne({ _id: userId, is_deleted: false }).select(
+    "profile_picture",
+  );
+
+  if (!user) {
+    removeUploadedFile(newUrl);
+    const err = new Error("User not found.");
+    err.status = 404;
+    throw err;
+  }
+
+  const oldProfilePicture = user.profile_picture;
+
+  try {
+    user.profile_picture = newUrl;
+    await user.save();
+  } catch (err) {
+    removeUploadedFile(newUrl);
+    throw err;
+  }
+
+  if (oldProfilePicture && oldProfilePicture !== newUrl) {
+    removeUploadedFile(oldProfilePicture);
+  }
+
+  return getMeService(userId);
+};
+
 module.exports = {
   loginService,
   refreshTokenService,
   getMeService,
+  uploadMyProfilePictureService,
   changePasswordService,
   rfidLoginService,
   setInitialPasswordService,

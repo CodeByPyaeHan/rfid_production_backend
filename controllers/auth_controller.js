@@ -23,6 +23,7 @@ const {
   rfidLoginService,
   setInitialPasswordService,
   unlockAccountService,
+  uploadMyProfilePictureService,
 } = require("../services/auth_service");
 
 function httpError(msg, status) {
@@ -101,7 +102,7 @@ const meHandler = asyncHandler(async (req, res) => {
 });
 
 const changePasswordHandler = asyncHandler(async (req, res) => {
-  const result = await changePasswordService(req.user.userId, req.body);
+  const result = await changePasswordService(req.user.userId, req.body || {});
 
   if (req.user.sid) {
     await mobileSvc.revokeOtherSessions(req.user.userId, req.user.sid);
@@ -149,6 +150,16 @@ const updateMeHandler = asyncHandler(async (req, res) => {
   const result = updated.toObject();
   delete result.password;
   Msg(res, "Profile updated.", result);
+});
+
+const uploadMyProfilePictureHandler = asyncHandler(async (req, res) => {
+  if (!req.file) throw httpError("Profile photo file is required.", 400);
+
+  const userData = {
+    user: await uploadMyProfilePictureService(req.user.userId, req.file),
+  };
+
+  return Msg(res, "Profile picture uploaded.", userData);
 });
 
 const generateRfidLoginSession = (req, res) => {
@@ -240,6 +251,7 @@ module.exports = {
   rfidLoginHandler,
   setInitialPasswordHandler,
   updateMeHandler,
+  uploadMyProfilePictureHandler,
   generateRfidLoginSession,
   activeLoginSessions,
   closeRfidLoginSession,

@@ -327,7 +327,7 @@ async function handleUserCardRead(identifier, deviceId) {
       is_deleted: false,
     }).select("username name role status profile_picture");
     if (!user) return rejectCard("Card not recognized.", actualDeviceId);
-    if (user.status !== "ACTIVE")
+    if (!["ACTIVE", "INACTIVE"].includes(user.status))
       return rejectCard(
         `Account is ${user.status.toLowerCase()}.`,
         actualDeviceId,

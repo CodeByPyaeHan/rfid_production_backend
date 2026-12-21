@@ -879,4 +879,7 @@ module.exports = {
   assembleMarc,
   subfieldPairs,
   indicators,
+  fieldsOf,
+  firstSub,
+  allSubs,
 };

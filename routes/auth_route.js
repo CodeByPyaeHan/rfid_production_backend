@@ -9,6 +9,7 @@ const {
   rfidLoginHandler,
   setInitialPasswordHandler,
   updateMeHandler,
+  uploadMyProfilePictureHandler,
   generateRfidLoginSession,
   closeRfidLoginSession,
   unlockAccount,
@@ -19,6 +20,8 @@ const {
   resetPassword,
 } = require("../controllers/forgot_password_controller");
 const { authenticate } = require("../middleware/authenticate");
+const { createImageUpload } = require("../middleware/imageUpload");
+const profileUpload = createImageUpload("profiles");
 const { authSchema } = require("../utils/schema");
 const { validateToken, validateManager, validateBody } = require(
   `../${process.env.FACADE_PATH}`,
@@ -59,6 +62,13 @@ router.put(
   authenticate,
   validateBody(authSchema.updateMe),
   updateMeHandler,
+);
+
+router.post(
+  "/me/profile-picture",
+  authenticate,
+  profileUpload.single("photo"),
+  uploadMyProfilePictureHandler,
 );
 
 router.patch(

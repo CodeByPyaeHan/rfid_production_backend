@@ -40,7 +40,7 @@ const buildLibrarianFilter = (query) => {
   const filter =
     query.includeDeleted === "true"
       ? { is_deleted: true }
-      : { is_deleted: false };
+      : { is_deleted: { $ne: true } };
 
   const search = query.search?.trim() || "";
 

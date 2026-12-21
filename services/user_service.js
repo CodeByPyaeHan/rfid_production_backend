@@ -4,7 +4,6 @@ const path = require("path");
 const Student = require("../models/student_model");
 const Staff = require("../models/staff_model");
 const Department = require("../models/department_model");
-const DEFAULT_RESET_PASSWORD = process.env.DEFAULT_RESET_PASSWORD || "123456";
 
 const getByEmail = async (email) => await model.findOne({ email });
 

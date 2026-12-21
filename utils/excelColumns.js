@@ -28,6 +28,16 @@ const COL = {
   keywords: "အဓိကစကားလုံးများ ",
   itemType: "Item Type (စာအုပ် သို့ CD/DVD)",
   loanPolicy: "ငှား ၊ မငှား",
+  // Appended optional export-only columns (kept after the original 28 labels
+  // so existing Excel imports remain backward-compatible).
+  seriesNumber: "စာစဉ်အမှတ် (490v)",
+  bookLanguage: "ဘာသာစကား",
+  documentType: "စာရွက်စာတမ်းအမျိုးအစား",
+  otherAuthors: "အခြားစာရေးသူများ",
+  copyStatus: "စာအုပ်အခြေအနေ",
+  legacyAccession: "တိုက်ပိုင်အမှတ်ဟောင်း",
+  rfidWritten: "RFID ရေးသွင်းပြီး",
+  coverImageUrl: "မျက်နှာဖုံးပုံ URL",
 };
 
 module.exports = {

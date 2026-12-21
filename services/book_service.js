@@ -17,6 +17,8 @@ const {
   normalizePrice,
   normalizeDate,
 } = require("../utils/marcHelpers");
+const { firstSub, allSubs } = require("../utils/catalogSerializer");
+const { APP_TIMEZONE } = require("../utils/timezone");
 
 async function validateShelfAndLevel(shelfId, shelfLevel) {
   if (!shelfId) return { shelfId: null, shelfLevel: null };
@@ -850,90 +852,168 @@ function formatDateDDMMYYYY(dateVal) {
   if (!dateVal) return "";
   const d = new Date(dateVal);
   if (isNaN(d.getTime())) return "";
-  const dd = String(d.getDate()).padStart(2, "0");
-  const mm = String(d.getMonth() + 1).padStart(2, "0");
-  const yyyy = d.getFullYear();
-  return `${dd}/${mm}/${yyyy}`;
+  const parts = new Intl.DateTimeFormat("en-GB", {
+    timeZone: APP_TIMEZONE,
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
+  }).formatToParts(d);
+  const get = (type) => parts.find((p) => p.type === type)?.value || "";
+  return `${get("day")}/${get("month")}/${get("year")}`;
 }
 
-function getAddedAuthor(field700, index) {
-  if (!field700) return "";
-  if (Array.isArray(field700)) return field700[index]?.a || "";
-  return index === 0 ? field700.a || "" : "";
+function joinMarcSubs(marc, tag, code, separator = "; ") {
+  return allSubs(marc, tag, code)
+    .map((value) => value.trim())
+    .filter(Boolean)
+    .join(separator);
 }
 
 const exportExcel = async (query = {}) => {
   const filter = buildLibrarianFilter(query);
   const includeDeleted = query.includeDeleted === "true";
+  const headers = Object.values(COL);
 
-  const matchingBooks = await Book.find(filter).select("_id").lean();
+  const matchingBooks = await Book.find(filter).lean();
   const bookIds = matchingBooks.map((b) => b._id);
 
   const copies =
     bookIds.length > 0
       ? await BookCopy.find({
           book_id: { $in: bookIds },
-          is_deleted: includeDeleted ? true : { $ne: true },
+          ...(includeDeleted ? {} : { is_deleted: { $ne: true } }),
         })
-          .populate("book_id")
           .populate("shelf_id", "shelf_code")
           .sort({ accession_number: 1 })
           .lean()
       : [];
 
-  const rows = copies
-    .filter((c) => c.book_id)
-    .map((c) => {
-      const b = c.book_id;
-      const m = b.marc_json || {};
+  const copiesByBook = new Map();
+  for (const copy of copies) {
+    const key = String(copy.book_id);
+    const list = copiesByBook.get(key);
+    if (list) list.push(copy);
+    else copiesByBook.set(key, [copy]);
+  }
 
-      const shelfLoc = c.shelf_id?.shelf_code
-        ? c.shelf_level
-          ? `${c.shelf_id.shelf_code}-${c.shelf_level}`
-          : c.shelf_id.shelf_code
-        : "";
+  const asText = (value) => (value == null ? "" : String(value));
 
-      const priceStr =
-        c.price?.raw ||
+  const buildRow = (b, c) => {
+    const m =
+      b.marc_json && typeof b.marc_json === "object" ? b.marc_json : {};
+    const addedAuthors = allSubs(m, "700", "a")
+      .map((value) => value.trim())
+      .filter(Boolean);
+    const topKeywords = Array.isArray(b.keywords)
+      ? b.keywords
+          .map((value) => asText(value).trim())
+          .filter(Boolean)
+          .join(", ")
+      : asText(b.keywords).trim();
+    const marcKeywords = allSubs(m, "650", "a")
+      .map((value) => value.trim())
+      .filter(Boolean)
+      .join(", ");
+
+    const shelfLoc = c?.shelf_id?.shelf_code
+      ? c.shelf_level
+        ? `${c.shelf_id.shelf_code}-${c.shelf_level}`
+        : c.shelf_id.shelf_code
+      : "";
+
+    const priceStr = c
+      ? c.price?.raw ||
         (c.price?.amount
           ? `${c.price.amount}${c.price.currency ? ` ${c.price.currency}` : ""}`
-          : "");
+          : "")
+      : "";
 
-      return {
-        [COL.accession]: c.accession_number || "",
-        [COL.date]: formatDateDDMMYYYY(c.acquired_date),
-        [COL.author]: b.author || "",
-        [COL.title]: b.title || "",
-        [COL.pubPlace]: m["264"]?.a || m["260"]?.a || "",
-        [COL.publisher]: b.publisher || m["264"]?.b || m["260"]?.b || "",
-        [COL.edition]: m["250"]?.a || "",
-        [COL.year]: b.pub_year || m["264"]?.c || m["260"]?.c || "",
-        [COL.price]: priceStr,
-        [COL.classNumber]: b.class_number || "",
-        [COL.shelfLoc]: shelfLoc,
-        [COL.acquired_method]: c.acquired_method || "",
-        [COL.note]: m["520"]?.a || "",
-        [COL.genNote]: m["500"]?.a || "",
-        [COL.subtitle]: m["245"]?.b || "",
-        [COL.authorRole]: m["100"]?.e || "",
-        [COL.author2]: getAddedAuthor(m["700"], 0),
-        [COL.author3]: getAddedAuthor(m["700"], 1),
-        [COL.pages]: m["300"]?.a || "",
-        [COL.illus]: m["300"]?.b || "",
-        [COL.dimensions]: m["300"]?.c || "",
-        [COL.seriesTitle]: m["490"]?.a || "",
-        [COL.isbn_number]: b.isbn_number || "",
-        [COL.bibNote]: m["504"]?.a || "",
-        [COL.ebook_url]: b.ebook_url || m["856"]?.u || "",
-        [COL.keywords]: Array.isArray(b.keywords) ? b.keywords.join(", ") : "",
-        [COL.itemType]: b.material_type || "BOOK",
-        [COL.loanPolicy]: LOAN_POLICY_MM[b.loan_policy] || b.loan_policy || "",
-      };
-    });
+    const raw = {
+      [COL.accession]: c?.accession_number || "",
+      [COL.date]: c ? formatDateDDMMYYYY(c.acquired_date) : "",
+      [COL.author]: b.author || "",
+      [COL.title]: b.title || "",
+      [COL.pubPlace]:
+        firstSub(m, "264", "a") || firstSub(m, "260", "a") || "",
+      [COL.publisher]:
+        b.publisher ||
+        firstSub(m, "264", "b") ||
+        firstSub(m, "260", "b") ||
+        "",
+      [COL.edition]: firstSub(m, "250", "a") || "",
+      [COL.year]:
+        b.pub_year ||
+        firstSub(m, "264", "c") ||
+        firstSub(m, "260", "c") ||
+        "",
+      [COL.price]: priceStr,
+      [COL.classNumber]:
+        b.class_number || firstSub(m, "082", "a") || "",
+      [COL.shelfLoc]: shelfLoc,
+      [COL.acquired_method]: c?.acquired_method || "",
+      [COL.note]: joinMarcSubs(m, "520", "a", "; "),
+      [COL.genNote]: joinMarcSubs(m, "500", "a", "; "),
+      [COL.subtitle]: firstSub(m, "245", "b") || "",
+      [COL.authorRole]: firstSub(m, "100", "e") || "",
+      [COL.author2]: addedAuthors[0] || "",
+      [COL.author3]: addedAuthors[1] || "",
+      [COL.pages]: firstSub(m, "300", "a") || "",
+      [COL.illus]: firstSub(m, "300", "b") || "",
+      [COL.dimensions]: firstSub(m, "300", "c") || "",
+      [COL.seriesTitle]: firstSub(m, "490", "a") || "",
+      [COL.isbn_number]: b.isbn_number || "",
+      [COL.bibNote]: joinMarcSubs(m, "504", "a", "; "),
+      [COL.ebook_url]: b.ebook_url || firstSub(m, "856", "u") || "",
+      [COL.keywords]: topKeywords || marcKeywords,
+      [COL.itemType]: b.material_type || "BOOK",
+      [COL.loanPolicy]: LOAN_POLICY_MM[b.loan_policy] || b.loan_policy || "",
+      [COL.seriesNumber]: firstSub(m, "490", "v") || "",
+      [COL.bookLanguage]: b.book_language || "",
+      [COL.documentType]: b.document_type || "book",
+      [COL.otherAuthors]: addedAuthors.slice(2).join(", "),
+      [COL.copyStatus]: c?.status || "",
+      [COL.legacyAccession]: c?.legacy_accession || "",
+      [COL.rfidWritten]: c ? (c.is_rfid_written ? "Yes" : "No") : "",
+      [COL.coverImageUrl]: b.cover_image_url || "",
+    };
 
-  const headers = Object.values(COL);
+    const row = {};
+    for (const header of headers) row[header] = asText(raw[header]);
+    return row;
+  };
+
+  const rows = [];
+  for (const b of matchingBooks) {
+    const bookCopies = copiesByBook.get(String(b._id)) || [];
+    if (bookCopies.length > 0) {
+      for (const c of bookCopies) rows.push(buildRow(b, c));
+    } else {
+      rows.push(buildRow(b, null));
+    }
+  }
+
   const ws = xlsx.utils.json_to_sheet(rows, { header: headers });
   ws["!cols"] = headers.map((h) => ({ wch: Math.max(h.length + 4, 18) }));
+
+  // Text-sensitive columns keep leading zeros and avoid scientific notation.
+  const textHeaders = [
+    COL.accession,
+    COL.date,
+    COL.year,
+    COL.price,
+    COL.classNumber,
+    COL.isbn_number,
+    COL.legacyAccession,
+  ];
+  const colIndex = new Map(headers.map((h, i) => [h, i]));
+  for (const header of textHeaders) {
+    const c = colIndex.get(header);
+    if (c === undefined) continue;
+    for (let r = 0; r <= rows.length; r++) {
+      const cell = ws[xlsx.utils.encode_cell({ r, c })];
+      if (cell) cell.z = "@";
+    }
+  }
 
   const wb = xlsx.utils.book_new();
   xlsx.utils.book_append_sheet(wb, ws, "Catalog");

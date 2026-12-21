@@ -87,7 +87,7 @@ const create = async (bookId, userId) => {
       );
     }
 
-    if (user.status !== "ACTIVE")
+    if (!["ACTIVE", "INACTIVE"].includes(user.status))
       throw httpError(
         `Account is ${user.status.toLowerCase()} — cannot reserve.`,
         403,
@@ -222,7 +222,7 @@ const fulfill = async (reservationId, staffId) => {
       is_deleted: false,
     }).session(session);
     if (!user) throw httpError("User not found.", 404);
-    if (user.status !== "ACTIVE")
+    if (!["ACTIVE", "INACTIVE"].includes(user.status))
       throw httpError(
         `User account is ${user.status.toLowerCase()} — cannot issue.`,
         403,

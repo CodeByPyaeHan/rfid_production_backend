@@ -3,6 +3,7 @@ const bcrypt = require("bcryptjs");
 const User = require("../models/user_model");
 const PasswordReset = require("../models/PasswordReset");
 const { sendSmsOtp } = require("../utils/smspoh");
+const { DEFAULT_PASSWORD } = require("../utils/defaultPassword");
 
 const sha256 = (val) => crypto.createHash("sha256").update(val).digest("hex");
 
@@ -157,6 +158,12 @@ const resetPassword = async (req, res) => {
       });
     }
 
+    if (new_password === DEFAULT_PASSWORD) {
+      return res.status(400).json({
+        message: "New password cannot be the default password.",
+      });
+    }
+
     const record = await PasswordReset.findOne({
       reset_token_hash: sha256(String(reset_token)),
       expires_at: { $gt: new Date() },
@@ -180,6 +187,7 @@ const resetPassword = async (req, res) => {
     user.password = await bcrypt.hash(new_password, 10);
     user.failed_login_attempts = 0;
     user.lock_until = null;
+    user.must_change_password = false;
     await user.save();
     await require("../services/mobile_auth_service").revokeOtherSessions(
       user._id,

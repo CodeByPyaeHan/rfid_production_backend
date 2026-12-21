@@ -24,8 +24,6 @@ const getWelcomeApiUrl = () => {
   return base;
 };
 
-const isValidEmail = (email) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
-
 const transferUsersToWelcome = asyncHandler(async (req, res) => {
   const body = req.body && typeof req.body === "object" ? req.body : {};
   const { userIds } = body;
@@ -61,7 +59,7 @@ const transferUsersToWelcome = asyncHandler(async (req, res) => {
   }
 
   const users = await User.find(filter)
-    .select("name email role status student staff is_deleted")
+    .select("name phone role status student staff is_deleted")
     .populate({
       path: "student",
       populate: {
@@ -72,35 +70,33 @@ const transferUsersToWelcome = asyncHandler(async (req, res) => {
     .populate("staff");
 
   const skipped = [];
-  const seenEmails = new Set();
+  const seenPhones = new Set();
   const validUsers = [];
 
   for (const user of users) {
-    const email = String(user.email || "")
-      .trim()
-      .toLowerCase();
-    if (!email || !isValidEmail(email)) {
+    const phone = normalizeMyanmarPhone(user.phone);
+    if (!phone) {
       skipped.push({
         id: String(user._id),
         name: user.name || null,
-        email: user.email || null,
-        reason: "missing_or_invalid_email",
+        phone: user.phone ?? null,
+        reason: "missing_or_invalid_phone",
       });
       continue;
     }
-    if (seenEmails.has(email)) {
+    if (seenPhones.has(phone)) {
       skipped.push({
         id: String(user._id),
         name: user.name || null,
-        email,
-        reason: "duplicate_email",
+        phone,
+        reason: "duplicate_phone",
       });
       continue;
     }
-    seenEmails.add(email);
+    seenPhones.add(phone);
     validUsers.push({
-      name: (String(user.name || "").trim() || email).slice(0, 100),
-      email,
+      name: (String(user.name || "").trim() || phone).slice(0, 100),
+      phone,
       academicLevel: mapAcademicLevel(user),
     });
   }
@@ -158,7 +154,7 @@ const issueUserSsoToken = asyncHandler(async (req, res) => {
   const user = await User.findOne({
     _id: userId,
     is_deleted: { $ne: true },
-  }).select("email role status is_deleted");
+  }).select("phone role status is_deleted");
 
   if (!user) {
     return res.status(404).json({
@@ -167,19 +163,17 @@ const issueUserSsoToken = asyncHandler(async (req, res) => {
     });
   }
 
-  const email = String(user.email || "")
-    .trim()
-    .toLowerCase();
-  if (!email || !isValidEmail(email)) {
+  const phone = normalizeMyanmarPhone(user.phone);
+  if (!phone) {
     return res.status(400).json({
       success: false,
       message:
-        "ဤအကောင့်တွင် မှန်ကန်သော email မရှိပါ။ email ထည့်သွင်းပြီးမှ ထပ်မံကြိုးစားပါ။",
+        "ဤအကောင့်တွင် မှန်ကန်သော ဖုန်းနံပါတ် မရှိပါ။ ဖုန်းနံပါတ် ထည့်သွင်းပြီးမှ ထပ်မံကြိုးစားပါ။",
     });
   }
 
-  const ssoToken = signBridgeToken({ type: "welcome_user_sso", email }, "2m");
-  return Msg(res, "Welcome SSO token issued.", { ssoToken, email });
+  const ssoToken = signBridgeToken({ type: "welcome_user_sso", phone }, "2m");
+  return Msg(res, "Welcome SSO token issued.", { ssoToken, phone });
 });
 
 const requestGuestOtp = asyncHandler(async (req, res) => {

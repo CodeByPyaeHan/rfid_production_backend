@@ -5,6 +5,7 @@ const fs = require("fs");
 const { Msg } = require(`../${process.env.FACADE_PATH}`);
 const service = require("../services/systemSetting_service");
 const { logAudit } = require("../utils/audit");
+const { removeUploadedFile } = require("../utils/safeUploadPath");
 
 function httpError(msg, status) {
   const e = new Error(msg);
@@ -40,8 +41,16 @@ const uploadLogo = asyncHandler(async (req, res) => {
   if (!req.file) throw httpError("No image file provided.", 400);
 
   const current = await service.getSettings();
-  if (current.university_logo_url)
-    removeUploadedFile(current.university_logo_url);
+  if (current.university_logo_url) {
+    try {
+      removeUploadedFile(current.university_logo_url);
+    } catch (err) {
+      console.error(
+        "Failed to remove previous university logo:",
+        err.message,
+      );
+    }
+  }
 
   const url = `/uploads/logos/${req.file.filename}`;
   const result = await service.updateSettings({ university_logo_url: url });

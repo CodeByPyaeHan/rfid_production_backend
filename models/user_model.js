@@ -17,6 +17,7 @@ const UserSchema = new mongoose.Schema(
       default: "STUDENT",
     },
     password: { type: String, select: false },
+    must_change_password: { type: Boolean, default: false },
     profile_picture: { type: String, default: null },
     nrc_number: { type: String, trim: true, default: null },
     address: { type: String, trim: true, default: null },
