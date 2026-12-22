@@ -18,7 +18,7 @@ const fail = (message, status, appCode) =>
   Object.assign(new Error(message), { status, appCode });
 
 function assertPortalUser(u) {
-  if (!u || u.is_deleted || u.status !== "ACTIVE")
+  if (!u || u.is_deleted || !["ACTIVE", "INACTIVE"].includes(u.status))
     throw fail("Account is not active.", 403, "ACCOUNT_DISABLED");
   if (!PORTAL_ROLES.includes(u.role))
     throw fail(

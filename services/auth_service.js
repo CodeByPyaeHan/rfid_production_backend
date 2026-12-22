@@ -52,14 +52,6 @@ const verifyCredentials = async ({ username, password }) => {
     throw err;
   }
 
-  if (user.status === "INACTIVE") {
-    const err = new Error(
-      "Your account is inactive. Contact admin to activate.",
-    );
-    err.status = 403;
-    throw err;
-  }
-
   if (user.status === "GRADUATED") {
     const err = new Error("This account is no longer active (graduated).");
     err.status = 403;
@@ -168,8 +160,8 @@ const refreshTokenService = async (refreshToken) => {
     is_deleted: false,
   }).select("+password");
 
-  if (!user || user.status !== "ACTIVE") {
-    const err = new Error("User not found or inactive.");
+  if (!user || !["ACTIVE", "INACTIVE"].includes(user.status)) {
+    const err = new Error("User not found or account unavailable.");
     err.status = 401;
     throw err;
   }
@@ -302,11 +294,6 @@ const rfidLoginService = async (rawCardIdentifier) => {
 
   if (user.status === "SUSPENDED") {
     const err = new Error("Account suspended.");
-    err.status = 403;
-    throw err;
-  }
-  if (user.status === "INACTIVE") {
-    const err = new Error("Account inactive.");
     err.status = 403;
     throw err;
   }

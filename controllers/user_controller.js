@@ -67,7 +67,7 @@ const RFIDLogin = asyncHandler(async (req, res, next) => {
 
   if (!User) throw httpError("No User with that username.", 404);
 
-  if (User.status !== "ACTIVE") {
+  if (!["ACTIVE", "INACTIVE"].includes(User.status)) {
     throw httpError(`Account is ${User.status.toLowerCase()}.`, 403);
   }
 
