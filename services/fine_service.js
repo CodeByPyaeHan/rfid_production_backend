@@ -248,15 +248,19 @@ const getMyFines = async (userId, query = {}) => {
   });
 };
 
-const getOutstandingBalance = async (userId) => {
-  const unpaid = await Fine.find({ user_id: userId, paid: false })
+const getOutstandingBalance = async (userId, session = null) => {
+  let fineQuery = Fine.find({ user_id: userId, paid: false })
     .select("_id amount")
     .lean();
+  if (session) fineQuery = fineQuery.session(session);
+  const unpaid = await fineQuery;
   if (!unpaid.length) return 0;
-  const agg = await FineTransaction.aggregate([
+  let aggQuery = FineTransaction.aggregate([
     { $match: { fine_id: { $in: unpaid.map((f) => f._id) } } },
     { $group: { _id: "$fine_id", total: { $sum: "$amount_collected" } } },
   ]);
+  if (session) aggQuery = aggQuery.session(session);
+  const agg = await aggQuery;
   const paid = Object.fromEntries(agg.map((a) => [a._id.toString(), a.total]));
   return unpaid.reduce(
     (s, f) => s + Math.max(0, f.amount - (paid[f._id.toString()] || 0)),

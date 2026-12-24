@@ -40,7 +40,7 @@ module.exports = {
     if (!authHeader?.startsWith("Bearer ")) {
       const err = new Error("Access token missing.");
       err.status = 401;
-      err.code = "TOKEN_MISSING";
+      err.appCode = "TOKEN_MISSING";
       return next(err);
     }
 
@@ -54,7 +54,13 @@ module.exports = {
       if (!user) {
         const err = new Error("User not found.");
         err.status = 401;
-        err.code = "USER_NOT_FOUND";
+        err.appCode = "USER_NOT_FOUND";
+        return next(err);
+      }
+      if (user.is_deleted) {
+        const err = new Error("This account has been deleted.");
+        err.status = 401;
+        err.appCode = "ACCOUNT_DELETED";
         return next(err);
       }
 
@@ -75,7 +81,7 @@ module.exports = {
         isExpired ? "Access token expired." : "Invalid access token.",
       );
       e.status = 401;
-      e.code = isExpired ? "TOKEN_EXPIRED" : "INVALID_TOKEN";
+      e.appCode = isExpired ? "TOKEN_EXPIRED" : "INVALID_TOKEN";
 
       next(e);
     }
@@ -97,7 +103,7 @@ module.exports = {
       const userId = decoded.userId;
 
       const user = await UserService.getById(userId);
-      if (!user) {
+      if (!user || user.is_deleted) {
         req.userId = null;
         req.user = null;
         return next();

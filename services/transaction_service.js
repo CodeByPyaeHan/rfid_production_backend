@@ -1,30 +1,17 @@
-// const mongoose = require("mongoose");
-
-// async function withTransaction(fn) {
-//   const session = await mongoose.startSession();
-//   const afterCommitCallbacks = [];
-//   const registerAfterCommit = (cb) => afterCommitCallbacks.push(cb);
-
-//   try {
-//     session.startTransaction();
-//     const result = await fn(session, registerAfterCommit);
-//     await session.commitTransaction();
-//     for (const cb of afterCommitCallbacks) cb();
-//     return result;
-//   } catch (err) {
-//     await session.abortTransaction();
-//     throw err;
-//   } finally {
-//     session.endSession();
-//   }
-// }
-// module.exports = {
-//   withTransaction,
-// };
-
 const mongoose = require("mongoose");
 
-async function withTransaction(fn) {
+function isTransactionUnsupportedError(err) {
+  const message = String(err?.message || "");
+  return (
+    /transaction numbers are only allowed on a replica set member or mongos/i.test(
+      message,
+    ) ||
+    /transactions are not supported/i.test(message) ||
+    (err?.code === 20 && /transaction/i.test(message))
+  );
+}
+
+async function withTransaction(fn, options = {}) {
   const session = await mongoose.startSession();
   const afterCommitCallbacks = [];
   const registerAfterCommit = (cb) => afterCommitCallbacks.push(cb);
@@ -50,10 +37,26 @@ async function withTransaction(fn) {
         );
       }
     }
+
+    // Opt-in fallback for standalone MongoDB deployments. The callback must
+    // be safe to run with a null session when transactions are unavailable.
+    if (
+      options.standaloneFallback === true &&
+      !commitAttempted &&
+      isTransactionUnsupportedError(err)
+    ) {
+      const fallbackCallbacks = [];
+      const fallbackResult = await fn(null, (cb) =>
+        fallbackCallbacks.push(cb),
+      );
+      for (const cb of fallbackCallbacks) cb();
+      return fallbackResult;
+    }
+
     throw err;
   } finally {
     session.endSession();
   }
 }
 
-module.exports = { withTransaction };
+module.exports = { withTransaction, isTransactionUnsupportedError };

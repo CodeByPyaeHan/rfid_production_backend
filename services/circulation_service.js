@@ -17,6 +17,7 @@ const externalVerifyService = require("./externalVerify_service");
 const externalNotifyService = require("./externalNotify_service");
 const { parseUserCardPayload } = require("../utils/rfidPayload");
 const fineService = require("./fine_service");
+const { assertCanBorrow } = require("./accountDeletion_guard");
 
 function httpError(msg, status) {
   const e = new Error(msg);
@@ -177,6 +178,7 @@ const getCopyPreview = async (copyId) => {
 
 const checkout = async (copyId, userId, staffId, dueDateOverride = null) => {
   return await withTransaction(async (session, registerAfterCommit) => {
+    await assertCanBorrow(userId, session);
     const copy = await BookCopy.findById(copyId).session(session);
     if (!copy) throw httpError("Book copy not found.", 404);
 
@@ -868,6 +870,7 @@ const renew = async (circulationId, requestingUser) => {
 };
 
 const checkUserEligibility = async (userId, session = null) => {
+  await assertCanBorrow(userId, session);
   let query = User.findOne({ _id: userId, is_deleted: false });
   if (session) query = query.session(session);
   const user = await query;

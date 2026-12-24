@@ -7,6 +7,7 @@ const Fine = require("../models/fine_model");
 const borrowRuleService = require("./borrowRule_service");
 const notificationService = require("./notification_service");
 const { withTransaction } = require("./transaction_service");
+const { assertCanBorrow } = require("./accountDeletion_guard");
 const { getIO } = require("../sockets/socketServer");
 
 function httpError(msg, status) {
@@ -55,6 +56,7 @@ const getQueuePosition = async (bookId, reservedAt, session = null) => {
 
 const create = async (bookId, userId) => {
   return await withTransaction(async (session, registerAfterCommit) => {
+    await assertCanBorrow(userId, session);
     const book = await Book.findById(bookId).session(session);
     if (!book) throw httpError("Book not found.", 404);
 
@@ -159,7 +161,7 @@ const claimCopyForNextReservation = async (
     await BookCopy.findByIdAndUpdate(
       copyId,
       { status: "available" },
-      { session },
+      session ? { session } : {},
     );
     return null;
   }
@@ -177,9 +179,14 @@ const claimCopyForNextReservation = async (
   next.copy_id = copyId;
   next.ready_at = ready_at;
   next.hold_expires_at = hold_expires_at;
-  await next.save({ session });
+  if (session) await next.save({ session });
+  else await next.save();
 
-  await BookCopy.findByIdAndUpdate(copyId, { status: "reserved" }, { session });
+  await BookCopy.findByIdAndUpdate(
+    copyId,
+    { status: "reserved" },
+    session ? { session } : {},
+  );
 
   const [book, user] = await Promise.all([
     Book.findById(bookId).session(session),
@@ -216,6 +223,8 @@ const fulfill = async (reservationId, staffId) => {
     if (!reservation) throw httpError("Reservation not found.", 404);
     if (reservation.status !== "READY_FOR_PICKUP")
       throw httpError("This reservation is not ready for pickup.", 400);
+
+    await assertCanBorrow(reservation.user_id, session);
 
     const user = await User.findOne({
       _id: reservation.user_id,
@@ -271,29 +280,22 @@ const fulfill = async (reservationId, staffId) => {
   });
 };
 
-const cancel = async (reservationId, actingUser) => {
-  return await withTransaction(async (session, registerAfterCommit) => {
-    const reservation =
-      await Reservation.findById(reservationId).session(session);
-    if (!reservation) throw httpError("Reservation not found.", 404);
-    if (!["PENDING", "READY_FOR_PICKUP"].includes(reservation.status))
-      throw httpError("This reservation cannot be cancelled.", 400);
+const cancelReservationRecord = async (
+  reservation,
+  session,
+  registerAfterCommit,
+  { notify = true } = {},
+) => {
+  const wasReady = reservation.status === "READY_FOR_PICKUP";
+  const heldCopyId = reservation.copy_id;
+  const bookId = reservation.book_id;
 
-    const isOwner =
-      reservation.user_id.toString() ===
-      (actingUser.id || actingUser._id).toString();
-    const isStaff = ["LIBRARIAN", "ADMIN"].includes(actingUser.role);
-    if (!isOwner && !isStaff)
-      throw httpError("Not authorized to cancel this reservation.", 403);
+  reservation.status = "CANCELLED";
+  reservation.cancelled_at = new Date();
+  if (session) await reservation.save({ session });
+  else await reservation.save();
 
-    const wasReady = reservation.status === "READY_FOR_PICKUP";
-    const heldCopyId = reservation.copy_id;
-    const bookId = reservation.book_id;
-
-    reservation.status = "CANCELLED";
-    reservation.cancelled_at = new Date();
-    await reservation.save({ session });
-
+  if (notify) {
     const [book, user] = await Promise.all([
       Book.findById(bookId).session(session),
       User.findById(reservation.user_id).session(session),
@@ -313,20 +315,77 @@ const cancel = async (reservationId, actingUser) => {
       session,
       registerAfterCommit,
     );
+  }
 
-    if (wasReady && heldCopyId)
-      await claimCopyForNextReservation(
-        bookId,
-        heldCopyId,
-        session,
-        registerAfterCommit,
-      );
+  if (wasReady && heldCopyId)
+    await claimCopyForNextReservation(
+      bookId,
+      heldCopyId,
+      session,
+      registerAfterCommit,
+    );
 
-    emitQueueUpdate(registerAfterCommit);
-    emitMyUpdate(reservation.user_id, registerAfterCommit);
+  emitQueueUpdate(registerAfterCommit);
+  emitMyUpdate(reservation.user_id, registerAfterCommit);
 
-    return reservation;
+  return reservation;
+};
+
+const cancel = async (reservationId, actingUser) => {
+  return await withTransaction(async (session, registerAfterCommit) => {
+    const reservation =
+      await Reservation.findById(reservationId).session(session);
+    if (!reservation) throw httpError("Reservation not found.", 404);
+    if (!["PENDING", "READY_FOR_PICKUP"].includes(reservation.status))
+      throw httpError("This reservation cannot be cancelled.", 400);
+
+    const isOwner =
+      reservation.user_id.toString() ===
+      (actingUser.id || actingUser._id).toString();
+    const isStaff = ["LIBRARIAN", "ADMIN"].includes(actingUser.role);
+    if (!isOwner && !isStaff)
+      throw httpError("Not authorized to cancel this reservation.", 403);
+
+    return await cancelReservationRecord(
+      reservation,
+      session,
+      registerAfterCommit,
+      { notify: true },
+    );
   });
+};
+
+// Used by admin account completion. Runs inside the caller's transaction when
+// one is available, and safely runs without a session on standalone MongoDB.
+const cancelActiveForUserDeletion = async (
+  userId,
+  session = null,
+  registerAfterCommit = () => {},
+) => {
+  let query = Reservation.find({
+    user_id: userId,
+    status: { $in: ["PENDING", "READY_FOR_PICKUP"] },
+  }).sort({ reserved_at: 1, _id: 1 });
+  if (session) query = query.session(session);
+  const active = await query;
+
+  let cancelled = 0;
+  for (const reservation of active) {
+    let freshQuery = Reservation.findById(reservation._id);
+    if (session) freshQuery = freshQuery.session(session);
+    const fresh = await freshQuery;
+    if (!fresh || !["PENDING", "READY_FOR_PICKUP"].includes(fresh.status))
+      continue;
+
+    await cancelReservationRecord(
+      fresh,
+      session,
+      registerAfterCommit,
+      { notify: false },
+    );
+    cancelled++;
+  }
+  return cancelled;
 };
 
 const expireOverdueHolds = async () => {
@@ -535,6 +594,7 @@ module.exports = {
   claimCopyForNextReservation,
   fulfill,
   cancel,
+  cancelActiveForUserDeletion,
   expireOverdueHolds,
   getById,
   getMyReservations,
