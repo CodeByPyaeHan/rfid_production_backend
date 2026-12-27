@@ -441,11 +441,33 @@ const uploadMyProfilePictureService = async (userId, file) => {
   return getMeService(userId);
 };
 
+const removeMyProfilePictureService = async (userId) => {
+  const user = await User.findOne({ _id: userId, is_deleted: false }).select(
+    "profile_picture",
+  );
+
+  if (!user) {
+    const err = new Error("User not found.");
+    err.status = 404;
+    throw err;
+  }
+
+  const oldProfilePicture = user.profile_picture;
+  if (oldProfilePicture) {
+    user.profile_picture = null;
+    await user.save();
+    removeUploadedFile(oldProfilePicture);
+  }
+
+  return getMeService(userId);
+};
+
 module.exports = {
   loginService,
   refreshTokenService,
   getMeService,
   uploadMyProfilePictureService,
+  removeMyProfilePictureService,
   changePasswordService,
   rfidLoginService,
   setInitialPasswordService,

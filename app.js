@@ -116,6 +116,11 @@ app.use(
   "/api/admin/account-deletion-requests",
   require("./routes/adminAccountDeletion_route"),
 );
+// Public, unauthenticated account deletion flow (email OTP + admin review).
+app.use(
+  "/api/public/account-deletion",
+  require("./routes/publicAccountDeletion_route"),
+);
 
 app.use((err, req, res, next) => {
   if (err.code === 11000) {
@@ -126,13 +131,27 @@ app.use((err, req, res, next) => {
     });
   }
 
+  if (err.name === "MulterError") {
+    return res.status(400).json({
+      success: false,
+      message:
+        err.code === "LIMIT_FILE_SIZE"
+          ? "Image must be 5MB or smaller."
+          : err.message || "Invalid image upload.",
+    });
+  }
+
   const status = err.status || 500;
 
   console.error(err);
+  if (err.retry_after !== undefined) {
+    res.setHeader("Retry-After", String(err.retry_after));
+  }
   res.status(status).json({
     success: false,
     message: err.message || "Something went wrong",
     ...(err.appCode && { code: err.appCode }),
+    ...(err.retry_after !== undefined && { retry_after: err.retry_after }),
   });
 });
 
@@ -142,8 +161,22 @@ const PORT = process.env.PORT || 5000;
 
 mongoose
   .connect(process.env.MONGO_URI)
-  .then(() => {
+  .then(async () => {
     console.log("Connected to MongoDB");
+
+    // Migrate the account deletion indexes. The unique active-request index
+    // now only applies when user_id is an ObjectId so public WEB_PUBLIC
+    // requests can coexist with user_id = null. Syncing the OTP indexes also
+    // removes any stale expires_at TTL index in favour of purge_at (which
+    // keeps send counts until the full 15-minute rate-limit window ends).
+    try {
+      await Promise.all([
+        require("./models/accountDeletionRequest_model").syncIndexes(),
+        require("./models/accountDeletionOtp_model").syncIndexes(),
+      ]);
+    } catch (indexErr) {
+      console.error("Account deletion index sync failed:", indexErr.message);
+    }
 
     startReservationExpiryJob();
     startDueSoonReminderJob();

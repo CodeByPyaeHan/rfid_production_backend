@@ -10,6 +10,7 @@ const {
   setInitialPasswordHandler,
   updateMeHandler,
   uploadMyProfilePictureHandler,
+  removeMyProfilePictureHandler,
   generateRfidLoginSession,
   closeRfidLoginSession,
   unlockAccount,
@@ -69,6 +70,12 @@ router.post(
   authenticate,
   profileUpload.single("photo"),
   uploadMyProfilePictureHandler,
+);
+
+router.delete(
+  "/me/profile-picture",
+  authenticate,
+  removeMyProfilePictureHandler,
 );
 
 router.patch(

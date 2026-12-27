@@ -18,10 +18,22 @@ function createImageUpload(subfolder) {
     },
   });
 
+  const ALLOWED_EXTENSIONS = [".jpg", ".jpeg", ".png", ".webp"];
+  const ALLOWED_MIME_TYPES = ["image/jpeg", "image/png", "image/webp"];
+
   const fileFilter = (req, file, cb) => {
-    const allowed = [".jpg", ".jpeg", ".png", ".webp"];
-    if (!allowed.includes(path.extname(file.originalname).toLowerCase()))
-      return cb(new Error("Only JPG, PNG, or WEBP images are allowed."));
+    const ext = path.extname(file.originalname || "").toLowerCase();
+    const mime = String(file.mimetype || "").toLowerCase();
+    if (
+      !ALLOWED_EXTENSIONS.includes(ext) ||
+      !ALLOWED_MIME_TYPES.includes(mime)
+    ) {
+      const err = new Error(
+        "Only JPG, PNG, or WEBP images are allowed.",
+      );
+      err.status = 400;
+      return cb(err);
+    }
     cb(null, true);
   };
 

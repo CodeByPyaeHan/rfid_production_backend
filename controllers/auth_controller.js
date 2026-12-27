@@ -24,6 +24,7 @@ const {
   setInitialPasswordService,
   unlockAccountService,
   uploadMyProfilePictureService,
+  removeMyProfilePictureService,
 } = require("../services/auth_service");
 
 function httpError(msg, status) {
@@ -162,6 +163,14 @@ const uploadMyProfilePictureHandler = asyncHandler(async (req, res) => {
   return Msg(res, "Profile picture uploaded.", userData);
 });
 
+const removeMyProfilePictureHandler = asyncHandler(async (req, res) => {
+  const userData = {
+    user: await removeMyProfilePictureService(req.user.userId),
+  };
+
+  return Msg(res, "Profile picture removed.", userData);
+});
+
 const generateRfidLoginSession = (req, res) => {
   try {
     const { device_id } = req.query;
@@ -252,6 +261,7 @@ module.exports = {
   setInitialPasswordHandler,
   updateMeHandler,
   uploadMyProfilePictureHandler,
+  removeMyProfilePictureHandler,
   generateRfidLoginSession,
   activeLoginSessions,
   closeRfidLoginSession,

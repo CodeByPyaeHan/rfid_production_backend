@@ -63,4 +63,4 @@ const sendSmsOtp = async (phone, otp) => {
   return sendSms(phone, msg, "otp");
 };
 
-module.exports = { sendSms, sendSmsOtp };
+module.exports = { sendSms, sendSmsOtp, normalizeLocalPhone };

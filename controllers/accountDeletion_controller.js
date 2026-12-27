@@ -60,6 +60,11 @@ const updateRequest = asyncHandler(async (req, res) => {
       severity: "CRITICAL",
       message: "Account deletion completed and user data anonymized.",
     },
+    APPROVE: {
+      action: "ACCOUNT_DELETION_COMPLETED",
+      severity: "CRITICAL",
+      message: "Account deletion approved, completed, and user data anonymized.",
+    },
     HOLD: {
       action: "ACCOUNT_DELETION_ON_HOLD",
       severity: "WARNING",
